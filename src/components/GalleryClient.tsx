@@ -5,7 +5,7 @@ import Uploader from "@/components/Uploader";
 import FileCard from "@/components/FileCard";
 import { LoadingOverlay } from "@/components/LoadingOverlay";
 import type { FileRecord } from "@/models/file.model";
-import { kindOf } from "@/lib/media";
+import { fileSearchText, kindOf } from "@/lib/media";
 import { preloadGalleryImages } from "@/lib/images";
 
 type GalleryTab = "all" | "image" | "video" | "other";
@@ -60,7 +60,7 @@ export default function GalleryClient() {
     const normalized = query.trim().toLowerCase();
     return files.filter((file) => {
       if (tab !== "all" && kindOf(file.mimeType) !== tab) return false;
-      if (normalized && !file.filename.toLowerCase().includes(normalized)) return false;
+      if (normalized && !fileSearchText(file).includes(normalized)) return false;
       return true;
     });
   }, [files, tab, query]);
@@ -106,13 +106,11 @@ export default function GalleryClient() {
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Buscar por nome…"
-            aria-label="Buscar arquivos por nome"
+            placeholder="Buscar por nome, tipo ou formato…"
+            aria-label="Buscar arquivos por nome, tipo ou formato"
             className="w-full rounded-xl border border-sand-dark bg-parchment py-2 pl-9 pr-8 text-sm text-espresso placeholder:text-stone-400 focus:border-espresso focus:outline-none"
           />
-          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-400">
-            ⌕
-          </span>
+          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-400">⌕</span>
           {query && (
             <button
               onClick={() => setQuery("")}

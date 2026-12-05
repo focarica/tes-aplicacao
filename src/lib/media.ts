@@ -14,10 +14,23 @@ const ALLOWED_EXACT = [
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 ];
 
+const KIND_LABEL: Record<ReturnType<typeof kindOf>, string> = {
+  image: "imagem foto",
+  video: "video",
+  other: "documento arquivo",
+};
+
 export function kindOf(mime: string): "image" | "video" | "other" {
   if (mime.startsWith("image/")) return "image";
   if (mime.startsWith("video/")) return "video";
   return "other";
+}
+
+/** Texto indexado pela busca: nome, formato, tipo e rótulos úteis. */
+export function fileSearchText(file: { filename: string; mimeType: string }) {
+  const ext = file.filename.includes(".") ? file.filename.split(".").pop()!.toLowerCase() : "";
+  const kind = kindOf(file.mimeType);
+  return [file.filename, file.mimeType, ext, KIND_LABEL[kind]].join(" ").toLowerCase();
 }
 
 /** Retorna a mensagem de erro ou null quando o upload é aceito. */
