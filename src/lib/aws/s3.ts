@@ -60,9 +60,6 @@ function safeFilename(name: string) {
   return cleaned || "arquivo";
 }
 
-function encodeMeta(value: string) {
-  return encodeURIComponent(value);
-}
 function decodeMeta(value?: string) {
   if (!value) return "";
   try { return decodeURIComponent(value); } catch { return value; }
@@ -230,12 +227,6 @@ export async function updateFileMetadata(
     await client.send(new DeleteObjectCommand({ Bucket: S3_BUCKET, Key: key }));
   }
   return { key: nextKey };
-}
-
-function errorName(error: unknown) {
-  return error !== null && typeof error === "object" && "name" in error
-    ? String((error as { name: unknown }).name)
-    : "";
 }
 
 export async function assertFileExists(userId: string, key: string) {
