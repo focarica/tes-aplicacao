@@ -17,7 +17,7 @@ function signupData() {
   data.set("fullName", "Ana Silva");
   data.set("username", "ana");
   data.set("email", "ana@example.com");
-  data.set("password", "senha-simples");
+  data.set("password", "Senha-forte1");
   data.set("description", "Fotógrafa");
   return data;
 }

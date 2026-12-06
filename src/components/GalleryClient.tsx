@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Image from "next/image";
 import Uploader from "@/components/Uploader";
 import FileCard from "@/components/FileCard";
 import { LoadingOverlay } from "@/components/LoadingOverlay";
@@ -98,7 +99,7 @@ export default function GalleryClient() {
                   : "text-stone-500 hover:text-espresso"
               }`}
             >
-              <img src={item.icon} alt="" aria-hidden="true" className={`h-4 w-4 ${tab === item.key ? "brightness-0 invert" : "brightness-0 opacity-50"}`} />
+              <Image src={item.icon} alt="" aria-hidden="true" width={16} height={16} className={`h-4 w-4 ${tab === item.key ? "brightness-0 invert" : "brightness-0 opacity-50"}`} />
               {item.label} ({counts[item.key]})
             </button>
           ))}

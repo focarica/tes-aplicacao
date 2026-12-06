@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import Image from "next/image";
 import { MAX_IMAGE_BYTES, MAX_OTHER_BYTES, MAX_VIDEO_BYTES } from "@/lib/media";
 
 type Props = { onUploaded: () => void };
@@ -177,7 +178,7 @@ export default function Uploader({ onUploaded }: Props) {
                       : "text-stone-500 hover:text-espresso"
                   }`}
                 >
-                  <img src={item.icon} alt="" aria-hidden="true" className={`h-3.5 w-3.5 ${tab === item.key ? "brightness-0 opacity-80" : "brightness-0 opacity-50"}`} />
+                  <Image src={item.icon} alt="" aria-hidden="true" width={14} height={14} className={`h-3.5 w-3.5 ${tab === item.key ? "brightness-0 opacity-80" : "brightness-0 opacity-50"}`} />
                   {item.label} ({counts[item.key]})
                 </button>
               ))}
