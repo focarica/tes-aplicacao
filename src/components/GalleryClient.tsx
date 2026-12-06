@@ -8,13 +8,14 @@ import type { FileRecord } from "@/models/file.model";
 import { fileSearchText, kindOf } from "@/lib/media";
 import { preloadGalleryImages } from "@/lib/images";
 
-type GalleryTab = "all" | "image" | "video" | "other";
+type GalleryTab = "all" | "image" | "video" | "audio" | "other";
 type ViewMode = "grid" | "list";
 
 const TABS: { key: GalleryTab; label: string; icon: string }[] = [
   { key: "all", label: "Todos", icon: "/folder_copy_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg" },
   { key: "image", label: "Imagens", icon: "/photo_camera_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg" },
   { key: "video", label: "Vídeos", icon: "/videocam_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg" },
+  { key: "audio", label: "Áudios", icon: "/library_books_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg" },
   { key: "other", label: "Documentos", icon: "/library_books_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg" },
 ];
 
@@ -53,6 +54,7 @@ export default function GalleryClient() {
       all: files.length,
       image: files.filter((file) => kindOf(file.mimeType) === "image").length,
       video: files.filter((file) => kindOf(file.mimeType) === "video").length,
+      audio: files.filter((file) => kindOf(file.mimeType) === "audio").length,
       other: files.filter((file) => kindOf(file.mimeType) === "other").length,
     }),
     [files],
@@ -74,7 +76,9 @@ export default function GalleryClient() {
         ? "imagens"
         : tab === "video"
           ? "vídeos"
-          : "documentos";
+          : tab === "audio"
+            ? "áudios"
+            : "documentos";
 
   return (
     <div className="space-y-5">

@@ -5,6 +5,7 @@ describe("media classification", () => {
   it("classifies images, videos and documents", () => {
     expect(kindOf("image/png")).toBe("image");
     expect(kindOf("video/mp4")).toBe("video");
+    expect(kindOf("audio/mpeg")).toBe("audio");
     expect(kindOf("application/pdf")).toBe("other");
   });
 
@@ -22,10 +23,12 @@ describe("media classification", () => {
       mimeType: "image/jpeg",
       description: "Viagem de ferias",
       tags: ["praia", "família"],
+      genre: "paisagem",
     });
     expect(text).toContain("viagem");
     expect(text).toContain("praia");
     expect(text).toContain("família");
+    expect(text).toContain("paisagem");
   });
 });
 
@@ -33,6 +36,7 @@ describe("upload validation", () => {
   it("accepts allowed types within their size limit", () => {
     expect(validateUpload("image/png", 1024)).toBeNull();
     expect(validateUpload("video/mp4", MAX_VIDEO_BYTES)).toBeNull();
+    expect(validateUpload("audio/mpeg", 1024)).toBeNull();
     expect(validateUpload("application/pdf", 1024)).toBeNull();
   });
 

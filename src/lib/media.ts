@@ -5,7 +5,7 @@ export const MAX_AVATAR_BYTES = 5 * 1024 * 1024; // 5 MB
 
 const AVATAR_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 
-const ALLOWED_PREFIXES = ["image/", "video/"];
+const ALLOWED_PREFIXES = ["image/", "video/", "audio/"];
 const ALLOWED_EXACT = [
   "application/pdf",
   "application/zip",
@@ -17,20 +17,22 @@ const ALLOWED_EXACT = [
 const KIND_LABEL: Record<ReturnType<typeof kindOf>, string> = {
   image: "imagem foto",
   video: "video",
+  audio: "audio música",
   other: "documento arquivo",
 };
 
-export function kindOf(mime: string): "image" | "video" | "other" {
+export function kindOf(mime: string): "image" | "video" | "audio" | "other" {
   if (mime.startsWith("image/")) return "image";
   if (mime.startsWith("video/")) return "video";
+  if (mime.startsWith("audio/")) return "audio";
   return "other";
 }
 
 /** Texto indexado pela busca: nome, formato, tipo e rótulos úteis. */
-export function fileSearchText(file: { filename: string; mimeType: string; description?: string; tags?: string[] }) {
+export function fileSearchText(file: { filename: string; mimeType: string; description?: string; tags?: string[]; genre?: string }) {
   const ext = file.filename.includes(".") ? file.filename.split(".").pop()!.toLowerCase() : "";
   const kind = kindOf(file.mimeType);
-  return [file.filename, file.mimeType, ext, KIND_LABEL[kind], file.description ?? "", ...(file.tags ?? [])]
+  return [file.filename, file.mimeType, ext, KIND_LABEL[kind], file.description ?? "", file.genre ?? "", ...(file.tags ?? [])]
     .join(" ")
     .toLowerCase();
 }

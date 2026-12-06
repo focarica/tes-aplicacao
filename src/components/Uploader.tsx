@@ -2,12 +2,13 @@
 
 import { useMemo, useRef, useState } from "react";
 import { MAX_IMAGE_BYTES, MAX_OTHER_BYTES, MAX_VIDEO_BYTES } from "@/lib/media";
+import { extractMetadata } from "@/lib/extract-metadata";
 
 type Props = { onUploaded: () => void };
 
 type UploadStatus = "uploading" | "done" | "error";
-type UploadKind = "image" | "video" | "other";
-type UploadTab = "all" | "image" | "video" | "other";
+type UploadKind = "image" | "video" | "audio" | "other";
+type UploadTab = "all" | "image" | "video" | "audio" | "other";
 
 type UploadItem = {
   id: string;
@@ -16,12 +17,14 @@ type UploadItem = {
   pct: number;
   status: UploadStatus;
   error?: string;
+  warning?: string;
 };
 
 function kindOfFile(file: File): UploadKind {
   const type = file.type || "";
   if (type.startsWith("image/")) return "image";
   if (type.startsWith("video/")) return "video";
+  if (type.startsWith("audio/")) return "audio";
   return "other";
 }
 
@@ -29,6 +32,7 @@ const TABS: { key: UploadTab; label: string; icon: string }[] = [
   { key: "all", label: "Todos", icon: "/folder_copy_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg" },
   { key: "image", label: "Imagens", icon: "/photo_camera_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg" },
   { key: "video", label: "Vídeos", icon: "/videocam_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg" },
+  { key: "audio", label: "Áudios", icon: "/library_books_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg" },
   { key: "other", label: "Documentos", icon: "/library_books_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg" },
 ];
 
@@ -51,7 +55,7 @@ export default function Uploader({ onUploaded }: Props) {
     });
     const presignJson = await presign.json();
     if (!presign.ok) throw new Error(presignJson.error ?? "Falha ao preparar o upload.");
-    const { putUrl } = presignJson as { putUrl: string };
+    const { putUrl, key } = presignJson as { putUrl: string; key: string };
 
     await new Promise<void>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
@@ -74,6 +78,20 @@ export default function Uploader({ onUploaded }: Props) {
         );
       xhr.send(file);
     });
+
+    if (item.kind !== "other") {
+      try {
+        const metadata = await extractMetadata(file);
+        const response = await fetch(`/api/files/metadata?key=${encodeURIComponent(key)}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(metadata),
+        });
+        if (!response.ok) throw new Error();
+      } catch {
+        patchItem(item.id, { warning: "Arquivo enviado, mas não foi possível salvar os metadados." });
+      }
+    }
   }
 
   async function handleFiles(files: FileList | null) {
@@ -120,6 +138,7 @@ export default function Uploader({ onUploaded }: Props) {
       all: items.length,
       image: items.filter((item) => item.kind === "image").length,
       video: items.filter((item) => item.kind === "video").length,
+      audio: items.filter((item) => item.kind === "audio").length,
       other: items.filter((item) => item.kind === "other").length,
     }),
     [items],
@@ -139,7 +158,7 @@ export default function Uploader({ onUploaded }: Props) {
           ref={inputRef}
           type="file"
           multiple
-          accept="image/*,video/*,.pdf,.zip,.txt,.doc,.docx"
+          accept="image/*,video/*,audio/*,.pdf,.zip,.txt,.doc,.docx"
           disabled={busy}
           onChange={(event) => handleFiles(event.target.files)}
           className="sr-only"
@@ -156,7 +175,7 @@ export default function Uploader({ onUploaded }: Props) {
         </button>
         <span className="text-xs text-stone-500">
           Imagens ≤{Math.round(MAX_IMAGE_BYTES / 1024 / 1024)} MB · Vídeos ≤
-          {Math.round(MAX_VIDEO_BYTES / 1024 / 1024)} MB · Documentos ≤
+          {Math.round(MAX_VIDEO_BYTES / 1024 / 1024)} MB · Áudios/documentos ≤
           {Math.round(MAX_OTHER_BYTES / 1024 / 1024)} MB
         </span>
       </div>
@@ -208,9 +227,11 @@ export default function Uploader({ onUploaded }: Props) {
                       className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
                         item.kind === "image"
                           ? "bg-emerald-100 text-emerald-800"
-                          : item.kind === "video"
-                            ? "bg-sky-100 text-sky-800"
-                            : "bg-stone-200 text-stone-600"
+                            : item.kind === "video"
+                              ? "bg-sky-100 text-sky-800"
+                              : item.kind === "audio"
+                                ? "bg-violet-100 text-violet-800"
+                                : "bg-stone-200 text-stone-600"
                       }`}
                     >
                       {item.kind === "other" ? "doc" : item.kind}
@@ -252,6 +273,7 @@ export default function Uploader({ onUploaded }: Props) {
                 {item.status === "error" && item.error && (
                   <p className="mt-1 text-[11px] text-red-600">{item.error}</p>
                 )}
+                {item.warning && <p className="mt-1 text-[11px] text-amber-700">{item.warning}</p>}
               </div>
             ))}
           </div>
