@@ -5,10 +5,11 @@ import Uploader from "@/components/Uploader";
 import FileCard from "@/components/FileCard";
 import { LoadingOverlay } from "@/components/LoadingOverlay";
 import type { FileRecord } from "@/models/file.model";
-import { kindOf } from "@/lib/media";
+import { fileSearchText, kindOf } from "@/lib/media";
 import { preloadGalleryImages } from "@/lib/images";
 
 type GalleryTab = "all" | "image" | "video" | "other";
+type ViewMode = "grid" | "list";
 
 const TABS: { key: GalleryTab; label: string; icon: string }[] = [
   { key: "all", label: "Todos", icon: "/folder_copy_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg" },
@@ -23,6 +24,7 @@ export default function GalleryClient() {
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<GalleryTab>("all");
   const [query, setQuery] = useState("");
+  const [view, setView] = useState<ViewMode>("grid");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -60,7 +62,7 @@ export default function GalleryClient() {
     const normalized = query.trim().toLowerCase();
     return files.filter((file) => {
       if (tab !== "all" && kindOf(file.mimeType) !== tab) return false;
-      if (normalized && !file.filename.toLowerCase().includes(normalized)) return false;
+      if (normalized && !fileSearchText(file).includes(normalized)) return false;
       return true;
     });
   }, [files, tab, query]);
@@ -101,28 +103,48 @@ export default function GalleryClient() {
             </button>
           ))}
         </div>
-        <div className="relative sm:w-72">
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Buscar por nome…"
-            aria-label="Buscar arquivos por nome"
-            className="w-full rounded-xl border border-sand-dark bg-parchment py-2 pl-9 pr-8 text-sm text-espresso placeholder:text-stone-400 focus:border-espresso focus:outline-none"
-          />
-          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-400">
-            ⌕
-          </span>
-          {query && (
-            <button
-              onClick={() => setQuery("")}
-              aria-label="Limpar busca"
-              title="Limpar busca"
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-1.5 py-0.5 text-stone-400 hover:bg-sand hover:text-espresso"
-            >
-              ✕
-            </button>
-          )}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex rounded-xl bg-sand/60 p-1" role="group" aria-label="Modo de exibição">
+            {([
+              { key: "grid", label: "Blocos", icon: "▦" },
+              { key: "list", label: "Lista", icon: "≡" },
+            ] as const).map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                aria-pressed={view === item.key}
+                aria-label={`Exibir em ${item.label.toLowerCase()}`}
+                title={item.label}
+                onClick={() => setView(item.key)}
+                className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+                  view === item.key ? "bg-espresso text-amber-50 shadow-sm" : "text-stone-500 hover:text-espresso"
+                }`}
+              >
+                <span aria-hidden="true">{item.icon}</span>
+              </button>
+            ))}
+          </div>
+          <div className="relative min-w-[180px] flex-1 sm:w-72 sm:flex-none">
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Buscar por nome, tipo ou formato…"
+              aria-label="Buscar arquivos por nome, tipo ou formato"
+              className="w-full rounded-xl border border-sand-dark bg-parchment py-2 pl-9 pr-8 text-sm text-espresso placeholder:text-stone-400 focus:border-espresso focus:outline-none"
+            />
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-400">⌕</span>
+            {query && (
+              <button
+                onClick={() => setQuery("")}
+                aria-label="Limpar busca"
+                title="Limpar busca"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-1.5 py-0.5 text-stone-400 hover:bg-sand hover:text-espresso"
+              >
+                ✕
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -154,14 +176,14 @@ export default function GalleryClient() {
           )}
         </p>
       )}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className={view === "grid" ? "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" : "flex flex-col gap-2"}>
         {filtered.map((file, index) => (
           <div
-            key={`${file.id}-${tab}`}
+            key={`${file.id}-${tab}-${view}`}
             className="animate-card-in"
             style={{ animationDelay: `${Math.min(index, 12) * 50}ms` }}
           >
-            <FileCard file={file} onDeleted={load} />
+            <FileCard file={file} onDeleted={load} layout={view} />
           </div>
         ))}
       </div>

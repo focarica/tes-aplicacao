@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { kindOf, MAX_AVATAR_BYTES, MAX_IMAGE_BYTES, MAX_OTHER_BYTES, MAX_VIDEO_BYTES, validateAvatar, validateUpload } from "../src/lib/media";
+import { fileSearchText, kindOf, MAX_AVATAR_BYTES, MAX_IMAGE_BYTES, MAX_OTHER_BYTES, MAX_VIDEO_BYTES, validateAvatar, validateUpload } from "../src/lib/media";
 
 describe("media classification", () => {
   it("classifies images, videos and documents", () => {
     expect(kindOf("image/png")).toBe("image");
     expect(kindOf("video/mp4")).toBe("video");
     expect(kindOf("application/pdf")).toBe("other");
+  });
+
+  it("builds searchable text from filename, format and kind", () => {
+    const text = fileSearchText({ filename: "relatorio.PDF", mimeType: "application/pdf" });
+    expect(text).toContain("relatorio.pdf");
+    expect(text).toContain("pdf");
+    expect(text).toContain("application/pdf");
+    expect(text).toContain("documento");
   });
 });
 
