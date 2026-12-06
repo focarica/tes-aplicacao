@@ -15,6 +15,18 @@ describe("media classification", () => {
     expect(text).toContain("application/pdf");
     expect(text).toContain("documento");
   });
+
+  it("includes description and tags in searchable text", () => {
+    const text = fileSearchText({
+      filename: "foto.jpg",
+      mimeType: "image/jpeg",
+      description: "Viagem de ferias",
+      tags: ["praia", "família"],
+    });
+    expect(text).toContain("viagem");
+    expect(text).toContain("praia");
+    expect(text).toContain("família");
+  });
 });
 
 describe("upload validation", () => {

@@ -9,4 +9,6 @@ export interface FileRecord {
   /** Data ISO 8601 definida pelo servidor. */
   createdAt: string;
   viewUrl?: string;
+  description?: string;
+  tags?: string[];
 }

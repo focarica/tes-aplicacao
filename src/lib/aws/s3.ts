@@ -2,6 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
@@ -57,6 +58,21 @@ export function assertAvatarOwnership(userId: string, key: string) {
 function safeFilename(name: string) {
   const cleaned = name.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(-150);
   return cleaned || "arquivo";
+}
+
+function encodeMeta(value: string) {
+  return encodeURIComponent(value);
+}
+function decodeMeta(value?: string) {
+  if (!value) return "";
+  try { return decodeURIComponent(value); } catch { return value; }
+}
+function parseTags(raw?: string) {
+  if (!raw) return [];
+  try {
+    const v = JSON.parse(decodeMeta(raw));
+    return Array.isArray(v) ? v.filter((t): t is string => typeof t === "string").slice(0, 20) : [];
+  } catch { return []; }
 }
 
 function filenameFromKey(key: string) {
@@ -154,6 +170,9 @@ export async function listFiles(userId: string): Promise<FileRecord[]> {
           new GetObjectCommand({ Bucket: S3_BUCKET, Key: key }),
           { expiresIn: 3600 },
         );
+        const meta = head.Metadata ?? {};
+        const description = decodeMeta(meta.description);
+        const tags = parseTags(meta.tags);
         return {
           id: key,
           userId,
@@ -163,6 +182,8 @@ export async function listFiles(userId: string): Promise<FileRecord[]> {
           sizeBytes: head.ContentLength ?? 0,
           createdAt: (head.LastModified ?? new Date()).toISOString(),
           viewUrl,
+          ...(description ? { description } : {}),
+          ...(tags.length ? { tags } : {}),
         };
       } catch {
         return null;
@@ -173,6 +194,53 @@ export async function listFiles(userId: string): Promise<FileRecord[]> {
   return files
     .filter((file): file is FileRecord => file !== null)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function updateFileMetadata(
+  userId: string,
+  key: string,
+  patch: { filename?: string; description?: string; tags?: string[] },
+) {
+  assertKeyOwnership(userId, key);
+  const { S3_BUCKET } = getS3Config();
+  const client = getClient();
+  const head = await client.send(new HeadObjectCommand({ Bucket: S3_BUCKET, Key: key }));
+  const meta = { ...(head.Metadata ?? {}) };
+
+  let nextKey = key;
+  if (patch.filename !== undefined) {
+    const clean = safeFilename(patch.filename);
+    if (!clean) throw Object.assign(new Error("Nome inválido."), { name: "UploadValidationError" });
+    const oldBase = key.slice(key.lastIndexOf("/") + 1);
+    const sep = oldBase.indexOf("__");
+    const id = sep === -1 ? randomUUID() : oldBase.slice(0, sep);
+    nextKey = `${userPrefix(userId)}${id}__${clean}`;
+  }
+  if (patch.description !== undefined) {
+    const desc = patch.description.trim().slice(0, 500);
+    if (desc) meta.description = encodeMeta(desc);
+    else delete meta.description;
+  }
+  if (patch.tags !== undefined) {
+    const tags = patch.tags.map((t) => t.trim()).filter(Boolean).slice(0, 20).map((t) => t.slice(0, 40));
+    if (tags.length) meta.tags = encodeMeta(JSON.stringify(tags));
+    else delete meta.tags;
+  }
+
+  await client.send(
+    new CopyObjectCommand({
+      Bucket: S3_BUCKET,
+      Key: nextKey,
+      CopySource: `${S3_BUCKET}/${key.split("/").map(encodeURIComponent).join("/")}`,
+      Metadata: meta,
+      MetadataDirective: "REPLACE",
+      ContentType: head.ContentType ?? "application/octet-stream",
+    }),
+  );
+  if (nextKey !== key) {
+    await client.send(new DeleteObjectCommand({ Bucket: S3_BUCKET, Key: key }));
+  }
+  return { key: nextKey };
 }
 
 export async function deleteFile(userId: string, key: string) {
