@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import { changePasswordAction } from "@/app/actions/profile";
 import { PasswordField } from "@/components/auth/password-field";
 import type { ProfileActionState } from "@/models/profile-action.model";
@@ -35,7 +36,7 @@ export function PasswordForm() {
             className="w-full rounded-xl border border-sand bg-white px-3 py-2 pr-12 text-stone-800 outline-none focus:ring-2 focus:ring-latte/50"
           />
           <button type="button" onClick={() => setVisible((value) => ({ ...value, current: !value.current }))} aria-label={visible.current ? "Ocultar senha atual" : "Mostrar senha atual"} className="absolute inset-y-0 right-2 flex w-8 items-center justify-center">
-            <img src={visible.current ? "/visibility_off_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg" : "/visibility_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg"} alt="" aria-hidden="true" className="h-5 w-5" />
+            <Image src={visible.current ? "/visibility_off_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg" : "/visibility_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg"} alt="" aria-hidden="true" width={20} height={20} className="h-5 w-5" />
           </button>
           </div>
         </label>
@@ -55,7 +56,7 @@ export function PasswordForm() {
             className="w-full rounded-xl border border-sand bg-white px-3 py-2 pr-12 text-stone-800 outline-none focus:ring-2 focus:ring-latte/50"
           />
           <button type="button" onClick={() => setVisible((value) => ({ ...value, confirm: !value.confirm }))} aria-label={visible.confirm ? "Ocultar confirmação" : "Mostrar confirmação"} className="absolute inset-y-0 right-2 flex w-8 items-center justify-center">
-            <img src={visible.confirm ? "/visibility_off_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg" : "/visibility_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg"} alt="" aria-hidden="true" className="h-5 w-5" />
+            <Image src={visible.confirm ? "/visibility_off_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg" : "/visibility_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg"} alt="" aria-hidden="true" width={20} height={20} className="h-5 w-5" />
           </button>
           </div>
         </label>
