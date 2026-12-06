@@ -27,10 +27,12 @@ export function kindOf(mime: string): "image" | "video" | "other" {
 }
 
 /** Texto indexado pela busca: nome, formato, tipo e rótulos úteis. */
-export function fileSearchText(file: { filename: string; mimeType: string }) {
+export function fileSearchText(file: { filename: string; mimeType: string; description?: string; tags?: string[] }) {
   const ext = file.filename.includes(".") ? file.filename.split(".").pop()!.toLowerCase() : "";
   const kind = kindOf(file.mimeType);
-  return [file.filename, file.mimeType, ext, KIND_LABEL[kind]].join(" ").toLowerCase();
+  return [file.filename, file.mimeType, ext, KIND_LABEL[kind], file.description ?? "", ...(file.tags ?? [])]
+    .join(" ")
+    .toLowerCase();
 }
 
 /** Retorna a mensagem de erro ou null quando o upload é aceito. */
