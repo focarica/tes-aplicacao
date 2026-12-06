@@ -60,9 +60,6 @@ function safeFilename(name: string) {
   return cleaned || "arquivo";
 }
 
-function encodeMeta(value: string) {
-  return encodeURIComponent(value);
-}
 function decodeMeta(value?: string) {
   if (!value) return "";
   try { return decodeURIComponent(value); } catch { return value; }
@@ -199,7 +196,7 @@ export async function listFiles(userId: string): Promise<FileRecord[]> {
 export async function updateFileMetadata(
   userId: string,
   key: string,
-  patch: { filename?: string; description?: string; tags?: string[] },
+  patch: { filename: string },
 ) {
   assertKeyOwnership(userId, key);
   const { S3_BUCKET } = getS3Config();
@@ -216,17 +213,6 @@ export async function updateFileMetadata(
     const id = sep === -1 ? randomUUID() : oldBase.slice(0, sep);
     nextKey = `${userPrefix(userId)}${id}__${clean}`;
   }
-  if (patch.description !== undefined) {
-    const desc = patch.description.trim().slice(0, 500);
-    if (desc) meta.description = encodeMeta(desc);
-    else delete meta.description;
-  }
-  if (patch.tags !== undefined) {
-    const tags = patch.tags.map((t) => t.trim()).filter(Boolean).slice(0, 20).map((t) => t.slice(0, 40));
-    if (tags.length) meta.tags = encodeMeta(JSON.stringify(tags));
-    else delete meta.tags;
-  }
-
   await client.send(
     new CopyObjectCommand({
       Bucket: S3_BUCKET,
@@ -241,6 +227,12 @@ export async function updateFileMetadata(
     await client.send(new DeleteObjectCommand({ Bucket: S3_BUCKET, Key: key }));
   }
   return { key: nextKey };
+}
+
+export async function assertFileExists(userId: string, key: string) {
+  assertKeyOwnership(userId, key);
+  const { S3_BUCKET } = getS3Config();
+  await getClient().send(new HeadObjectCommand({ Bucket: S3_BUCKET, Key: key }));
 }
 
 export async function deleteFile(userId: string, key: string) {

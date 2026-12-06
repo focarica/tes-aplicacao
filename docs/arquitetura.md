@@ -2,12 +2,13 @@
 
 ## Visão geral
 
-O TES é uma aplicação **Next.js full-stack**: o mesmo projeto serve as telas (React) e executa o backend (Server Actions e Route Handlers). Não há banco de dados nem serviço separado. Duas peças da AWS guardam o estado:
+O TES é uma aplicação **Next.js full-stack**: o mesmo projeto serve as telas (React) e executa o backend (Server Actions e Route Handlers). Os arquivos ficam no S3 e seus metadados são preparados para PostgreSQL no RDS, configurado via ambiente:
 
 | Dado | Onde fica |
 | --- | --- |
 | Contas, senha, nome, descrição, chave da foto | **Cognito** (atributos do User Pool) |
-| Fotos, vídeos e documentos | **S3** (bucket privado) |
+| Imagens, áudio, vídeos e documentos | **S3** (bucket privado) |
+| Metadados de mídia e campos do usuário | **PostgreSQL no RDS**, associados ao usuário e à chave do conteúdo |
 
 ```mermaid
 flowchart TB
@@ -20,7 +21,8 @@ flowchart TB
         CTRL[Controller de perfil]
         SVC[Service de perfil]
         REPO[Repository Cognito]
-        LIB[lib/auth e lib/aws]
+        MREPO[Repository PostgreSQL]
+        LIB[lib/auth, lib/aws e lib/db]
     end
     UI --> ACT
     UI --> API
@@ -29,6 +31,8 @@ flowchart TB
     CTRL --> SVC --> REPO
     REPO --> LIB
     SVC --> LIB
+    API --> MREPO
+    MREPO --> PG[(PostgreSQL / RDS)]
     LIB --> COG[(AWS Cognito)]
     LIB --> S3[(AWS S3)]
     UI -. PUT por URL pré-assinada .-> S3
@@ -42,8 +46,8 @@ flowchart TB
 | Entrada | `src/app/actions`, `src/app/api` | Recebem a requisição e delegam. Server Actions servem as telas; Route Handlers servem a API REST. |
 | Controller | `src/controllers` | Exige sessão verificada, valida a entrada com Zod e converte erros em `{ ok, status, error }`. |
 | Service | `src/services` | Regras do perfil e da foto (dono do arquivo, limite de 5 MB, limpeza em caso de falha). Independente de HTTP. |
-| Repository | `src/repositories` | Contrato `UserRepository` e implementação sobre o Cognito. Trocar o armazenamento exige apenas outra implementação. |
-| Adaptadores | `src/lib/auth`, `src/lib/aws` | Clientes do Cognito e do S3, sessão, JWT e validação de mídia. |
+| Repository | `src/repositories` | Contratos e implementações de perfil (Cognito) e metadados (PostgreSQL). |
+| Adaptadores | `src/lib/auth`, `src/lib/aws`, `src/lib/db` | Clientes Cognito, S3 e PostgreSQL, sessão, JWT e validação de mídia. |
 | Models | `src/models` | Tipos e contratos compartilhados. |
 
 Fluxo do perfil, que usa todas as camadas:
@@ -51,10 +55,10 @@ Fluxo do perfil, que usa todas as camadas:
 ```text
 Tela (Server Action) ─┐
 API /api/profile ─────┴─> controller ─> service ─> repository ─> Cognito
-                                           └────────────────────> S3 (foto)
+            └────────────────────> S3 (foto)
 ```
 
-Cadastro, login, logout e troca de senha ainda chamam os adaptadores de `src/lib/auth` diretamente a partir das Server Actions, sem controller. A galeria também usa `src/lib/aws/s3.ts` direto nas rotas `/api/files` e `/api/s3/presign-put`.
+Cadastro, login, logout e troca de senha ainda chamam os adaptadores de `src/lib/auth` diretamente a partir das Server Actions, sem controller. A galeria lista os objetos no S3 e consulta seus metadados no PostgreSQL por meio do repositório.
 
 ## Fluxos principais
 
@@ -117,7 +121,9 @@ uploads/{userId}/{uuid}__{nome-sanitizado}   galeria
 avatars/{userId}/...                          foto de perfil
 ```
 
-O prefixo do usuário é verificado no servidor antes de assinar URLs ou excluir. Não há banco de metadados: a listagem lê o próprio S3.
+O prefixo do usuário é verificado no servidor antes de assinar URLs ou excluir. Os metadados ficam na tabela PostgreSQL `file_metadata`, vinculados pelo par `(user_id, content_key)`; não são enviados ao S3. A implementação usa `DATABASE_URL` e `DATABASE_SSL_CA`, e o schema está em `infra/database/001_file_metadata.sql`.
+
+Metadados técnicos são extraídos no navegador durante o upload (MediaInfo em WebAssembly; EXIF para imagens) e enviados a `PUT /api/files/metadata?key=...`. O frontend pode consultar pelo mesmo endpoint ou receber `metadata` na listagem `GET /api/files`. Sem `DATABASE_URL`, as rotas de metadados respondem 503 e a galeria segue listando os arquivos sem eles. Campos indisponíveis ou não suportados pelo formato são omitidos. EXIF pode incluir localização GPS.
 
 | Limite | Valor |
 | --- | --- |

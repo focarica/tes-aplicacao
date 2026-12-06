@@ -84,6 +84,8 @@ export function FilePreviewModal({ file, onClose }: { file: FileRecord; onClose:
                 preload="metadata"
                 className="max-h-[66vh] max-w-full"
               />
+            ) : kind === "audio" && file.viewUrl ? (
+              <audio src={file.viewUrl} controls autoPlay className="w-full max-w-xl" />
             ) : (
               <p className="p-10 text-center text-sm text-stone-300">
                 Prévia indisponível para este tipo de arquivo.
