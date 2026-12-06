@@ -59,8 +59,24 @@ Troca de foto pela API, em 3 passos:
 | --- | --- | --- |
 | `GET` | `/api/files` | Lista os arquivos do usuário: `{ files: FileRecord[] }`, cada um com `viewUrl` assinada por 1 hora |
 | `DELETE` | `/api/files?key=<chave>` | Exclui um arquivo do próprio usuário: `{ ok: true }` |
+| `GET` | `/api/files/metadata?key=<chave>` | Consulta metadados técnicos e definidos pelo usuário: `{ metadata }` |
+| `PUT` | `/api/files/metadata?key=<chave>` | Salva metadados extraídos e campos `description`, `tags`, `genre`: `{ ok: true }` |
 
-Erros: 400 (`key` inválida), 401, 403 (arquivo de outro usuário), 500 (armazenamento não configurado ou falha da AWS).
+`GET /api/files` também inclui os metadados em cada `FileRecord`. As rotas exigem que a chave pertença ao usuário autenticado e que o arquivo exista no S3. Os metadados técnicos e definidos pelo usuário são persistidos no PostgreSQL/RDS, na tabela `file_metadata`, relacionados por `user_id` e `content_key`. `PUT` aceita até 200 KB. Sem `DATABASE_URL`, a listagem continua disponível sem metadados e as rotas de metadados respondem 503.
+
+Exemplo de `metadata`:
+
+```json
+{
+  "image": { "width": 1920, "height": 1080, "bitDepth": 24, "resolution": "300 x 300", "exif": {} },
+  "video": { "durationSeconds": 42, "width": 1920, "height": 1080, "frameRate": 30, "videoCodec": "AVC", "audioCodec": "AAC", "bitrate": 4000000, "thumbnailKey": "uploads/..." },
+  "audio": { "durationSeconds": 180, "bitrate": 320000, "sampleRate": 44100, "channels": 2, "codec": "MPEG Audio" }
+}
+```
+
+Erros: 400 (chave ou metadados inválidos), 401, 403 (arquivo de outro usuário), 404 (arquivo não encontrado), 500 (falha do S3/PostgreSQL), 503 (RDS não configurado).
+
+No upload de imagem, áudio ou vídeo, o navegador extrai os campos disponíveis com MediaInfo WASM e, para imagens, EXIF. O WASM é copiado para `public/MediaInfoModule.wasm` pelos scripts `dev` e `build`. Configure `DATABASE_URL` e, se necessário, `DATABASE_SSL_CA` com o certificado CA do RDS; aplique antes a migration `infra/database/001_file_metadata.sql`.
 
 ## Limites de upload
 

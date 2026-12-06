@@ -2,6 +2,7 @@
 /.next/
 /out/
 /coverage/
+/public/MediaInfoModule.wasm
 .env*
 !.env.example
 *.tsbuildinfo

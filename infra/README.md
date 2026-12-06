@@ -120,11 +120,14 @@ Consulte [Cognito](cognito/README.md) para a configuração completa.
 - Identidade do servidor com `s3:ListBucket` no bucket e `s3:PutObject`,
   `s3:GetObject` e `s3:DeleteObject` em `uploads/*` e `avatars/*`.
 - Prefixo por usuário (`uploads/{userId}/`), verificado no servidor antes de
-  assinar ou excluir. Sem banco de metadados: a listagem vem do próprio S3.
+  assinar ou excluir. Metadados de mídia ficam no PostgreSQL do RDS, não no S3.
 - Fotos de perfil em `avatars/{userId}/`, com URL assinada e remoção da foto
   anterior; a chave fica em `custom:avatar_key` no Cognito.
 - Configurar `S3_BUCKET` em `.env.local`. Adicionar a origem de produção ao
   CORS e considerar expiração/ciclo de vida para objetos órfãos.
+- Para os metadados, configurar `DATABASE_URL` com o endpoint PostgreSQL do RDS
+  e `DATABASE_SSL_CA` com o certificado CA da AWS, se necessário. Aplicar
+  `infra/database/001_file_metadata.sql` uma vez para criar a tabela.
 
 ## Validação e pendências
 
