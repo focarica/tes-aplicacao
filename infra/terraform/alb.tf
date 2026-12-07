@@ -1,6 +1,6 @@
 locals {
   alb_https_configured  = var.enable_alb && var.alb_certificate_arn != null && var.alb_domain_name != null
-  alb_target_configured = var.enable_alb && var.alb_target_instance_id != null
+  alb_target_configured = var.enable_alb && var.register_existing_instance && var.alb_target_instance_id != null
 }
 
 data "aws_instance" "alb_target" {
@@ -69,8 +69,11 @@ resource "aws_lb" "web" {
 
   lifecycle {
     precondition {
-      condition     = var.alb_domain_name != null && var.alb_certificate_arn != null && var.alb_target_instance_id != null
-      error_message = "Para ativar o ALB, configure alb_domain_name, alb_certificate_arn e alb_target_instance_id."
+      condition = (
+        var.alb_domain_name != null && var.alb_certificate_arn != null &&
+        (var.register_existing_instance ? var.alb_target_instance_id != null : var.enable_autoscaling)
+      )
+      error_message = "Configure domínio e certificado; registre a EC2 existente ou ative o ASG para fornecer destinos ao ALB."
     }
 
     precondition {
@@ -107,7 +110,7 @@ resource "aws_lb_target_group" "web" {
     enabled             = true
     protocol            = "HTTPS"
     port                = "traffic-port"
-    path                = "/api/health"
+    path                = var.alb_health_check_path
     matcher             = "200"
     interval            = 30
     timeout             = 5

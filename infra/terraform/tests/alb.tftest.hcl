@@ -1,4 +1,4 @@
-# Apenas recursos simulados: nenhum ALB, alarme ou chamada AWS real.
+# Apenas recursos simulados: nenhum ALB, WAF, alarme ou chamada AWS real.
 mock_provider "aws" {
   mock_resource "aws_subnet" {
     defaults = { availability_zone = "us-east-1a" }
@@ -24,6 +24,7 @@ mock_provider "aws" {
     }
   }
 
+
   mock_data "aws_instance" {
     defaults = {
       id                     = "i-0123456789abcdef0"
@@ -44,14 +45,22 @@ override_resource {
 }
 
 variables {
-  aws_region                  = "us-east-1"
-  project_name                = "tes-testes"
-  availability_zone           = "us-east-1a"
-  secondary_availability_zone = "us-east-1b"
-  enable_alb                  = true
-  alb_domain_name             = "galeria.example.com"
-  alb_certificate_arn         = "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000"
-  alb_target_instance_id      = "i-0123456789abcdef0"
+  register_existing_instance     = true
+  autoscaling_adoption_mode      = false
+  autoscaling_use_public_subnets = false
+  alarm_notification_email       = null
+  aws_region                     = "us-east-1"
+  project_name                   = "tes-testes"
+  availability_zone              = "us-east-1a"
+  secondary_availability_zone    = "us-east-1b"
+  enable_alb                     = true
+  enable_autoscaling             = false
+  create_application_ami         = false
+  restrict_ec2_to_alb            = false
+  alb_domain_name                = "galeria.example.com"
+  alb_certificate_arn            = "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000"
+  alb_target_instance_id         = "i-0123456789abcdef0"
+  alb_health_check_path          = "/api/health"
 }
 
 run "rede_sem_alb" {
@@ -266,3 +275,38 @@ run "recusar_instancia_sem_grupo_da_aplicacao" {
 
   expect_failures = [aws_lb.web]
 }
+
+
+
+
+
+
+run "health_check_temporario_em_pagina_publicada" {
+  command = plan
+
+  variables {
+    alb_health_check_path = "/login"
+  }
+
+  assert {
+    condition = (
+      aws_lb_target_group.web[0].health_check[0].path == "/login" &&
+      aws_lb_target_group.web[0].health_check[0].matcher == "200" &&
+      aws_lb_target_group.web[0].health_check[0].protocol == "HTTPS" &&
+      length(aws_lb_target_group_attachment.web) == 1 &&
+      length(aws_lb_listener_rule.health_not_public) == 2
+    )
+    error_message = "A rota temporária deve preservar HTTPS, sucesso 200 e registro da EC2, sem retirar as restrições públicas de /api/health."
+  }
+}
+
+run "recusar_url_completa_no_health_check" {
+  command = plan
+
+  variables {
+    alb_health_check_path = "https://example.com/login"
+  }
+
+  expect_failures = [var.alb_health_check_path]
+}
+

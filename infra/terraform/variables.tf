@@ -80,7 +80,7 @@ variable "alb_certificate_arn" {
 }
 
 variable "alb_target_instance_id" {
-  description = "EC2 existente a registrar no ALB; a instância não será gerenciada por este Terraform."
+  description = "EC2 de origem da AMI e destino manual do ALB enquanto register_existing_instance estiver ativo."
   type        = string
   default     = null
 
@@ -89,6 +89,25 @@ variable "alb_target_instance_id" {
       "^i-([0-9a-f]{8}|[0-9a-f]{17})$", var.alb_target_instance_id,
     ))
     error_message = "Informe um ID de instância EC2 válido ou null."
+  }
+}
+
+variable "register_existing_instance" {
+  description = "Mantém o registro manual da EC2 no ALB. Após adoção pelo ASG, remova o attachment do estado sem desregistrar antes de desativar."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
+variable "alb_health_check_path" {
+  description = "Caminho que responde 200 sem sessão; /login pode ser usado temporariamente até publicar /api/health."
+  type        = string
+  default     = "/api/health"
+  nullable    = false
+
+  validation {
+    condition     = length(var.alb_health_check_path) <= 1024 && can(regex("^/[^[:space:]?#]*$", var.alb_health_check_path))
+    error_message = "Informe um caminho iniciado por /, com até 1024 caracteres, sem URL completa, espaços, query ou fragmento."
   }
 }
 
@@ -126,5 +145,130 @@ variable "alarm_notification_email" {
   validation {
     condition     = var.alarm_notification_email == null ? true : can(regex("^[^[:space:]@]+@[^[:space:]@]+\\.[^[:space:]@]+$", var.alarm_notification_email))
     error_message = "Informe um endereço de e-mail válido, sem espaços, ou null."
+  }
+}
+
+
+
+
+variable "create_application_ami" {
+  description = "Captura uma AMI da EC2 existente; reinicia a origem e cria snapshots cobrados. Independente de ativar o ASG."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "application_ami_name" {
+  description = "Nome único da versão da AMI; null usa o prefixo do projeto seguido de -app."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.application_ami_name == null ? true : can(regex("^[A-Za-z0-9][A-Za-z0-9._-]{2,126}$", var.application_ami_name))
+    error_message = "Use um nome de versão com 3 a 127 caracteres: letras, números, ponto, hífen ou sublinhado."
+  }
+}
+
+variable "enable_autoscaling" {
+  description = "Cria Launch Template, ASG e escala por CPU/RAM após preparar AMI, conectividade e IAM."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "autoscaling_ami_id" {
+  description = "AMI própria existente; null usa a imagem capturada por create_application_ami. Aplicação e nginx devem iniciar automaticamente."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.autoscaling_ami_id == null ? true : can(regex("^ami-([0-9a-f]{8}|[0-9a-f]{17})$", var.autoscaling_ami_id))
+    error_message = "Informe o ID de uma AMI da aplicação ou null; a imagem Ubuntu original não contém o deploy."
+  }
+}
+
+variable "autoscaling_private_subnet_ids" {
+  description = "Duas sub-redes privadas existentes; rede e saída para serviços AWS são preparadas separadamente."
+  type        = list(string)
+  default     = []
+  nullable    = false
+
+  validation {
+    condition = (
+      length(var.autoscaling_private_subnet_ids) == 0 || (
+        length(var.autoscaling_private_subnet_ids) == 2 &&
+        length(toset(var.autoscaling_private_subnet_ids)) == 2 &&
+        alltrue([for id in var.autoscaling_private_subnet_ids : can(regex("^subnet-([0-9a-f]{8}|[0-9a-f]{17})$", id))])
+      )
+    )
+    error_message = "Informe dois IDs de sub-redes diferentes ou deixe a lista vazia enquanto desativado."
+  }
+}
+
+variable "autoscaling_use_public_subnets" {
+  description = "Usa as duas sub-redes públicas existentes e IP público nas novas EC2; entrada HTTPS continua restrita ao SG do ALB."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "autoscaling_adoption_mode" {
+  description = "Cria o grupo vazio para anexar a EC2 atual, com lançamento, término e ações de escala suspensos até concluir a adoção."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "autoscaling_instance_type" {
+  description = "Tipo x86_64 das novas EC2; o padrão mantém t3.small."
+  type        = string
+  default     = "t3.small"
+  nullable    = false
+
+  validation {
+    condition     = contains(["t3.micro", "t3.small", "t3.medium"], var.autoscaling_instance_type)
+    error_message = "Use t3.micro, t3.small ou t3.medium; revise capacidade e custos antes de ativar."
+  }
+}
+
+variable "autoscaling_instance_profile_name" {
+  description = "Perfil IAM existente com permissões da aplicação e de métricas; este código não altera a Role compartilhada."
+  type        = string
+  default     = "ec2-app-role"
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_+=,.@-]{1,128}$", var.autoscaling_instance_profile_name))
+    error_message = "Informe o nome do perfil IAM existente, sem ARN ou caminho."
+  }
+}
+
+variable "autoscaling_capacity" {
+  description = "Capacidade final do ASG, incluindo a EC2 adotada. O modo de adoção inicia mínimo e desejado em zero."
+  type        = object({ min = number, desired = number, max = number })
+  default     = { min = 1, desired = 1, max = 2 }
+  nullable    = false
+
+  validation {
+    condition = (
+      var.autoscaling_capacity.min >= 1 &&
+      var.autoscaling_capacity.desired >= var.autoscaling_capacity.min &&
+      var.autoscaling_capacity.max >= var.autoscaling_capacity.desired &&
+      var.autoscaling_capacity.max > var.autoscaling_capacity.min &&
+      alltrue([for capacity in values(var.autoscaling_capacity) : capacity == floor(capacity)])
+    )
+    error_message = "Use capacidades inteiras com 1 <= min <= desired <= max e max > min."
+  }
+}
+
+variable "autoscaling_boot_seconds" {
+  description = "Carência dos health checks e warmup; medir o tempo real de inicialização antes de ajustar."
+  type        = number
+  default     = 300
+  nullable    = false
+
+  validation {
+    condition     = var.autoscaling_boot_seconds >= 60 && var.autoscaling_boot_seconds <= 3600 && floor(var.autoscaling_boot_seconds) == var.autoscaling_boot_seconds
+    error_message = "Informe um tempo inteiro entre 60 e 3600 segundos."
   }
 }

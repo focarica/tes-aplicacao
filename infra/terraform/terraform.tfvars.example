@@ -16,6 +16,8 @@ enable_alb = false
 # alb_domain_name        = "galeria.example.com"
 # alb_certificate_arn    = "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000"
 # alb_target_instance_id = "i-04c7b15217d6ff4a9"
+# alb_health_check_path  = "/api/health"
+# Temporariamente, use /login somente após confirmar resposta 200 pelo nginx.
 
 # Alterar para true apenas depois de validar o ALB e migrar o acesso público.
 restrict_ec2_to_alb = false
@@ -23,3 +25,26 @@ restrict_ec2_to_alb = false
 # Ajustar após medir o tráfego. Vazio mantém os alarmes sem envio de notificações.
 # alb_5xx_alarm_threshold = 5
 # alb_alarm_action_arns   = []
+# Opcional: SNS para alertas e recuperação; confirme a assinatura recebida por e-mail.
+# alarm_notification_email = "responsavel@example.com"
+
+
+# Preparação somente: exige AMI testada, conectividade e IAM pronto.
+create_application_ami = false
+# application_ami_name = "tes-app-20261206-v1"
+# Capturar a AMI reinicia a EC2 indicada por alb_target_instance_id.
+enable_autoscaling = false
+# Para adotar a EC2 atual, comece com grupo vazio e processos suspensos.
+# autoscaling_adoption_mode = true
+# Opcional: usar sub-redes públicas existentes com entrada somente pelo ALB.
+# autoscaling_use_public_subnets = true
+# Nesse modo, deixe autoscaling_private_subnet_ids vazio.
+# register_existing_instance = true
+# Após associar a EC2 e transferir o attachment do estado para o ASG,
+# finalize conforme infra/IMPLEMENTACAO.md. Não pule a transferência.
+# autoscaling_ami_id                  = "ami-0123456789abcdef0"
+# autoscaling_private_subnet_ids      = ["subnet-0123456789abcdef0", "subnet-0fedcba9876543210"]
+# autoscaling_instance_profile_name   = "ec2-app-role"
+# autoscaling_instance_type           = "t3.small"
+# autoscaling_capacity                = { min = 1, desired = 1, max = 2 }
+# autoscaling_boot_seconds            = 300

@@ -8,10 +8,19 @@ mock_provider "aws" {
 }
 
 variables {
-  aws_region        = "us-east-1"
-  project_name      = "tes-testes"
-  availability_zone = null
-  admin_ipv4_cidr   = null
+  register_existing_instance     = true
+  autoscaling_adoption_mode      = false
+  autoscaling_use_public_subnets = false
+  alarm_notification_email       = null
+  aws_region                     = "us-east-1"
+  project_name                   = "tes-testes"
+  availability_zone              = null
+  secondary_availability_zone    = "us-east-1b"
+  admin_ipv4_cidr                = null
+  enable_alb                     = false
+  enable_autoscaling             = false
+  create_application_ami         = false
+  restrict_ec2_to_alb            = false
 }
 
 run "segunda_subrede_publica" {

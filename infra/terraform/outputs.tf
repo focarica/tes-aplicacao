@@ -62,3 +62,24 @@ output "alarm_notification_topic_arn" {
   description = "Tópico SNS dos alarmes; o recebimento exige confirmar a assinatura por e-mail."
   value       = try(aws_sns_topic.alarm_notifications[0].arn, null)
 }
+
+
+output "application_ami_id" {
+  description = "AMI capturada pelo Terraform; null se create_application_ami estiver desativado."
+  value       = try(aws_ami_from_instance.application[0].id, null)
+}
+
+output "autoscaling_group_name" {
+  description = "Nome do ASG; null enquanto desativado."
+  value       = try(aws_autoscaling_group.application[0].name, null)
+}
+
+output "autoscaling_launch_template_id" {
+  description = "Launch Template das novas instâncias; null enquanto desativado."
+  value       = try(aws_launch_template.application[0].id, null)
+}
+
+output "autoscaling_security_group_id" {
+  description = "Security Group exclusivo das EC2 do ASG; null enquanto desativado."
+  value       = try(aws_security_group.autoscaling[0].id, null)
+}
