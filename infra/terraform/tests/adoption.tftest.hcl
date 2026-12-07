@@ -54,6 +54,7 @@ override_resource {
   values = { id = "sg-0123456789abcdef0" }
 }
 variables {
+  enable_waf                        = false
   register_existing_instance        = true
   autoscaling_adoption_mode         = true
   autoscaling_use_public_subnets    = true

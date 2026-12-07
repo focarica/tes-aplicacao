@@ -272,3 +272,34 @@ variable "autoscaling_boot_seconds" {
     error_message = "Informe um tempo inteiro entre 60 e 3600 segundos."
   }
 }
+
+variable "enable_waf" {
+  description = "Cria uma Web ACL regional e a associa ao ALB; exige enable_alb."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "waf_mode" {
+  description = "count observa as regras; block aplica as ações de bloqueio após validação."
+  type        = string
+  default     = "count"
+  nullable    = false
+
+  validation {
+    condition     = contains(["count", "block"], var.waf_mode)
+    error_message = "Use count para observar ou block para aplicar os bloqueios."
+  }
+}
+
+variable "waf_rate_limit" {
+  description = "Limiar aproximado de requisições por IP em uma janela de 300 segundos; ajustar após observar tráfego legítimo."
+  type        = number
+  default     = 2000
+  nullable    = false
+
+  validation {
+    condition     = var.waf_rate_limit >= 10 && var.waf_rate_limit <= 2000000000 && floor(var.waf_rate_limit) == var.waf_rate_limit
+    error_message = "O limiar deve ser um inteiro entre 10 e 2000000000."
+  }
+}

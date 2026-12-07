@@ -24,7 +24,6 @@ mock_provider "aws" {
     }
   }
 
-
   mock_data "aws_instance" {
     defaults = {
       id                     = "i-0123456789abcdef0"
@@ -45,6 +44,7 @@ override_resource {
 }
 
 variables {
+  enable_waf                     = false
   register_existing_instance     = true
   autoscaling_adoption_mode      = false
   autoscaling_use_public_subnets = false
@@ -276,11 +276,6 @@ run "recusar_instancia_sem_grupo_da_aplicacao" {
   expect_failures = [aws_lb.web]
 }
 
-
-
-
-
-
 run "health_check_temporario_em_pagina_publicada" {
   command = plan
 
@@ -309,4 +304,3 @@ run "recusar_url_completa_no_health_check" {
 
   expect_failures = [var.alb_health_check_path]
 }
-

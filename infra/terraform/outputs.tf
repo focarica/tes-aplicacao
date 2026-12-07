@@ -83,3 +83,8 @@ output "autoscaling_security_group_id" {
   description = "Security Group exclusivo das EC2 do ASG; null enquanto desativado."
   value       = try(aws_security_group.autoscaling[0].id, null)
 }
+
+output "waf_web_acl_arn" {
+  description = "Web ACL regional associada ao ALB; null enquanto desativada."
+  value       = try(aws_wafv2_web_acl.web[0].arn, null)
+}

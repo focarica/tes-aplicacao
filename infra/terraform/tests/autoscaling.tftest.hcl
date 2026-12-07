@@ -59,6 +59,7 @@ override_data {
 }
 
 variables {
+  enable_waf                        = false
   register_existing_instance        = false
   autoscaling_adoption_mode         = false
   autoscaling_use_public_subnets    = false

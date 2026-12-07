@@ -28,6 +28,10 @@ restrict_ec2_to_alb = false
 # Opcional: SNS para alertas e recuperação; confirme a assinatura recebida por e-mail.
 # alarm_notification_email = "responsavel@example.com"
 
+# WAF opcional: começar observando antes de bloquear.
+enable_waf = false
+waf_mode   = "count"
+# waf_rate_limit = 2000
 
 # Preparação somente: exige AMI testada, conectividade e IAM pronto.
 create_application_ami = false

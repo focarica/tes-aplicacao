@@ -8,6 +8,7 @@ mock_provider "aws" {
 }
 
 variables {
+  enable_waf                     = false
   register_existing_instance     = true
   autoscaling_adoption_mode      = false
   autoscaling_use_public_subnets = false
