@@ -91,10 +91,17 @@ resource "aws_security_group" "web" {
   vpc_id      = aws_vpc.main.id
 
   tags = { Name = "${var.project_name}-sg-web" }
+
+  lifecycle {
+    precondition {
+      condition     = !var.restrict_ec2_to_alb || var.enable_alb
+      error_message = "Ative o ALB antes de restringir o acesso direto à EC2."
+    }
+  }
 }
 
 resource "aws_vpc_security_group_ingress_rule" "web" {
-  for_each = { http = 80, https = 443 }
+  for_each = var.restrict_ec2_to_alb ? {} : { http = 80, https = 443 }
 
   security_group_id = aws_security_group.web.id
   description       = each.key == "http" ? "HTTP redirect and ACME" : "HTTPS website"

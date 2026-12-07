@@ -43,3 +43,77 @@ variable "admin_ipv4_cidr" {
     error_message = "Informe um IPv4 válido com /32 ou null. SSH para redes amplas não é permitido."
   }
 }
+
+variable "enable_alb" {
+  description = "Provisiona o ALB HTTPS e seus alarmes após configurar domínio, certificado e EC2."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "alb_domain_name" {
+  description = "Domínio público configurável no DNS, coberto pelo certificado do ALB."
+  type        = string
+  default     = null
+
+  validation {
+    condition = var.alb_domain_name == null ? true : (
+      length(var.alb_domain_name) <= 253 &&
+      can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$", var.alb_domain_name))
+    )
+    error_message = "Informe um domínio em minúsculas, sem protocolo, porta, caminho ou curingas."
+  }
+}
+
+variable "alb_certificate_arn" {
+  description = "ARN de certificado ACM válido para o domínio, na mesma região do ALB."
+  type        = string
+  default     = null
+
+  validation {
+    condition = var.alb_certificate_arn == null ? true : can(regex(
+      "^arn:[a-z0-9-]+:acm:[a-z0-9-]+:[0-9]{12}:certificate/[0-9a-f-]{36}$",
+      var.alb_certificate_arn,
+    ))
+    error_message = "Informe um ARN de certificado do ACM ou null."
+  }
+}
+
+variable "alb_target_instance_id" {
+  description = "EC2 existente a registrar no ALB; a instância não será gerenciada por este Terraform."
+  type        = string
+  default     = null
+
+  validation {
+    condition = var.alb_target_instance_id == null ? true : can(regex(
+      "^i-([0-9a-f]{8}|[0-9a-f]{17})$", var.alb_target_instance_id,
+    ))
+    error_message = "Informe um ID de instância EC2 válido ou null."
+  }
+}
+
+variable "restrict_ec2_to_alb" {
+  description = "Remove HTTP/HTTPS públicos da EC2 após validar o acesso pelo ALB e migrar o DNS."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "alb_5xx_alarm_threshold" {
+  description = "Quantidade mínima de erros 5xx por minuto em dois períodos consecutivos para gerar alarme."
+  type        = number
+  default     = 5
+  nullable    = false
+
+  validation {
+    condition     = var.alb_5xx_alarm_threshold >= 1 && floor(var.alb_5xx_alarm_threshold) == var.alb_5xx_alarm_threshold
+    error_message = "O limiar de erros deve ser um inteiro positivo."
+  }
+}
+
+variable "alb_alarm_action_arns" {
+  description = "ARNs de ações existentes para alarmes e recuperação; vazio mantém os estados apenas no CloudWatch."
+  type        = list(string)
+  default     = []
+  nullable    = false
+}

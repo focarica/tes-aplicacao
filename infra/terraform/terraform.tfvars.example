@@ -10,3 +10,16 @@ project_name = "tes"
 # Segunda zona pública: precisa ser diferente da zona da sub-rede atual.
 # Ao mudar de região, ajuste também esta variável.
 secondary_availability_zone = "us-east-1b"
+
+# Ative somente após preparar DNS, certificado ACM em us-east-1 e nginx.
+enable_alb = false
+# alb_domain_name        = "galeria.example.com"
+# alb_certificate_arn    = "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000"
+# alb_target_instance_id = "i-04c7b15217d6ff4a9"
+
+# Alterar para true apenas depois de validar o ALB e migrar o acesso público.
+restrict_ec2_to_alb = false
+
+# Ajustar após medir o tráfego. Vazio mantém os alarmes sem envio de notificações.
+# alb_5xx_alarm_threshold = 5
+# alb_alarm_action_arns   = []

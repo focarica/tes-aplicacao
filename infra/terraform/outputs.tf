@@ -32,3 +32,28 @@ output "route_table_id" {
   description = "Tabela associada à sub-rede web."
   value       = aws_route_table.web.id
 }
+
+output "alb_dns_name" {
+  description = "DNS do ALB para configurar o domínio público; não substitui o domínio do certificado."
+  value       = try(aws_lb.web[0].dns_name, null)
+}
+
+output "alb_zone_id" {
+  description = "Hosted zone ID do ALB para um registro Alias no Route 53."
+  value       = try(aws_lb.web[0].zone_id, null)
+}
+
+output "alb_security_group_id" {
+  description = "Security Group do ALB."
+  value       = try(aws_security_group.alb[0].id, null)
+}
+
+output "alb_target_group_arn" {
+  description = "Grupo de destinos para futura associação ao Auto Scaling."
+  value       = try(aws_lb_target_group.web[0].arn, null)
+}
+
+output "alb_alarm_names" {
+  description = "Alarmes do ALB e da aplicação; null enquanto o ALB estiver desativado."
+  value       = var.enable_alb ? { for key, alarm in aws_cloudwatch_metric_alarm.alb : key => alarm.alarm_name } : null
+}
