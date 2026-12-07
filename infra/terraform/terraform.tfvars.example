@@ -45,7 +45,7 @@ enable_autoscaling = false
 # Nesse modo, deixe autoscaling_private_subnet_ids vazio.
 # register_existing_instance = true
 # Após associar a EC2 e transferir o attachment do estado para o ASG,
-# finalize conforme infra/IMPLEMENTACAO.md. Não pule a transferência.
+# finalize conforme docs/arquitetura.md. Não pule a transferência.
 # autoscaling_ami_id                  = "ami-0123456789abcdef0"
 # autoscaling_private_subnet_ids      = ["subnet-0123456789abcdef0", "subnet-0fedcba9876543210"]
 # autoscaling_instance_profile_name   = "ec2-app-role"

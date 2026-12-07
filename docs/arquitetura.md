@@ -145,36 +145,91 @@ Metadados técnicos são extraídos no navegador durante o upload (MediaInfo em 
 | Política de senha replicada no cliente da aplicação | `cognitoPasswordSchema` |
 | Credenciais AWS pela cadeia padrão do SDK (IAM Role na EC2); nenhuma chave no código | `src/lib/auth/client.ts` |
 | Server Actions com verificação de origem padrão do Next.js | Next.js |
+| HTTPS com certificado ACM e redirecionamento de HTTP | ALB |
+| Entrada web das EC2 restrita ao Security Group do balanceador | Security Groups da aplicação |
+| Regras gerenciadas e controle de volume por IP | WAF regional associado ao ALB |
 
 ## Infraestrutura
 
-![Arquitetura AWS da aplicação: usuário acessa por HTTPS o Internet Gateway da VPC tes-vpc; na sub-rede pública, a EC2 com nginx e Next.js e IP elástico 32.194.55.125 usa a IAM Role ec2-app-role para acessar o Cognito e o bucket S3 privado tes-app-es2; o AWS Budgets tem alerta de US$ 20](img/arquitetura-aws.jpeg)
+![Arquitetura AWS com ALB HTTPS e WAF, duas sub-redes públicas em zonas distintas, EC2 no Auto Scaling, métricas no CloudWatch e notificações por SNS](img/arquitetura-aws-atualizada.jpeg)
 
-| Peça | Configuração em produção |
+O acesso à aplicação ocorre por `https://app.tes-projeto1.dynv6.net`, cujo DNS aponta para o ALB. O WAF filtra as requisições recebidas pelo balanceador; o ALB encaminha o tráfego HTTPS aos destinos saudáveis. Em cada EC2, o nginx repassa as requisições para o Next.js em `127.0.0.1:3000`.
+
+Configuração implantada e validada em 07/12/2026:
+
+| Peça | Configuração do ambiente |
 | --- | --- |
 | Região | `us-east-1` (Norte da Virgínia) |
-| VPC e sub-rede | `tes-vpc` (10.0.0.0/16) e sub-rede pública `tes-subnet-public` (10.0.1.0/24) |
-| Rotas | Tabela da sub-rede pública: `0.0.0.0/0` para o Internet Gateway |
-| Security Group | `tes-sg-web`: portas 80 e 443; SSH opcional |
-| EC2 | nginx na porta 443 repassa para o Next.js; IP elástico 32.194.55.125 |
-| IAM | Role `ec2-app-role`, com as permissões da EC2 para o Cognito e o S3 |
+| VPC | `tes-vpc`, com CIDR `10.0.0.0/16` |
+| Sub-redes públicas | `10.0.1.0/24` em `us-east-1a` e `10.0.2.0/24` em `us-east-1b` |
+| Rotas | As duas sub-redes usam `0.0.0.0/0` para o Internet Gateway |
+| ALB | `tes-alb`, distribuído nas duas zonas; porta 80 redireciona para HTTPS/443 com certificado ACM |
+| Security Groups | Entrada HTTPS das EC2 somente a partir do SG do ALB; novas EC2 usam SG próprio, sem entrada SSH |
+| EC2 | Instância original adotada pelo ASG; nginx e `nextapp.service` iniciam a aplicação automaticamente |
+| AMI e Launch Template | Imagem da aplicação preparada para iniciar novas EC2 `t3.small`, com IMDSv2 obrigatório, disco gp3 criptografado e monitoramento detalhado |
+| Auto Scaling | `tes-app-asg`, com mínimo 1, desejado 1 e máximo 2; saúde ELB e warmup de 300 segundos |
+| Políticas de escala | CPU ou memória acima de 80% em dois períodos de 60 segundos acionam a política de adicionar uma instância; redução de capacidade manual |
+| Health check | HTTPS/443 em `/login`, resposta 200, intervalo de 30 segundos e limiar de dois sucessos/falhas nas transições |
+| CloudWatch | CPU em `AWS/EC2`, RAM em `CWAgent` por instância e ASG, quatro alarmes do ALB e dois de utilização |
+| SNS | Tópico de notificações com assinatura de e-mail confirmada; recebe alertas e recuperação dos alarmes |
+| WAF | `tes-web-acl`, regional, em modo `block`: Common Rule Set, Known Bad Inputs e limite aproximado de 2.000 requisições por IP em 300 segundos |
+| IAM | Perfil `ec2-app-role`, com permissões da aplicação para Cognito/S3 e `CloudWatchAgentServerPolicy` para o agente |
 | Cognito | User Pool com os usuários e o perfil |
-| S3 | Bucket privado `tes-app-es2` |
-| Custos | AWS Budgets com alerta de US$ 20 |
-| Endereço | <https://32-194-55-125.sslip.io> |
+| S3 | Bucket privado `tes-app-es2`, com CORS permitindo a origem HTTPS do novo domínio |
+| Endereço | <https://app.tes-projeto1.dynv6.net> |
 
-O Terraform (`infra/terraform`) cria somente a **rede**: VPC, sub-rede pública, Internet Gateway, tabela de rotas e Security Group (portas 80 e 443; SSH opcional). EC2, IAM, Cognito e S3 são criados manualmente. Detalhes em [infra/README.md](../infra/README.md).
+O endereço antigo `32-194-55-125.sslip.io` apontava diretamente à EC2. A entrada web passou para o ALB; o IP público das instâncias é usado para conectividade de saída, enquanto os Security Groups restringem o acesso de entrada. O ASG mantém uma instância em operação normal e lança a segunda quando a política de escala é acionada.
+
+O health check do ALB consulta a aplicação para decidir o encaminhamento de tráfego. O CloudWatch coleta métricas e aciona notificações e políticas de escala. O ASG também utiliza a saúde ELB para substituir instâncias sem saúde. A rota dedicada `/api/health` está implementada no código, responde sem autenticação e sem cache; os listeners públicos bloqueiam seu acesso. O target group registrado no estado Terraform ainda utiliza `/login`.
+
+O agente é configurado pelo user data nas novas EC2. Quando precisa ser instalado, o script verifica a assinatura GPG do pacote e a chave esperada antes da instalação. A instância adotada recebeu a configuração do agente e o monitoramento detalhado separadamente. A imagem contém a versão da aplicação instalada na captura; atualizar o repositório não atualiza automaticamente a AMI ou as instâncias em execução.
+
+### Responsabilidade do Terraform
+
+O módulo `infra/terraform` gerencia a rede, o ALB e seus listeners, os Security Groups, a captura opcional da AMI, o Launch Template, o ASG, as políticas de escala, os alarmes, o SNS e o WAF. O perfil IAM, o certificado ACM, os registros DNS, o Cognito e o bucket S3 são recursos existentes usados pela configuração. O CORS do bucket está em `infra/s3/cors.json` e foi aplicado separadamente. A persistência PostgreSQL/RDS integra a frente de banco de dados da equipe.
+
+| Arquivo | Responsabilidade |
+| --- | --- |
+| `infra/terraform/main.tf` | VPC, sub-redes, rotas e SG original |
+| `infra/terraform/alb.tf` | Balanceamento, HTTPS, regras de acesso e health check |
+| `infra/terraform/ami.tf` e `autoscaling.tf` | Imagem, Launch Template, adoção da EC2, escala e recuperação |
+| `infra/terraform/monitoring.tf` e `notifications.tf` | Alarmes do ALB e envio de notificações por SNS |
+| `infra/terraform/waf.tf` | Web ACL e associação ao ALB |
+| `infra/terraform/templates/autoscaling-user-data.sh.tftpl` | Inicialização do agente nas novas instâncias |
+| `infra/autoscaling/cloudwatch-agent.json` | Coleta de memória com dimensão `AutoScalingGroupName` |
+
+A EC2 original já foi adotada pelo ASG. Na adoção, o grupo foi criado vazio com processos suspensos; a EC2 foi anexada e validada; o attachment manual foi retirado do estado sem desregistrar o destino; `register_existing_instance` passou para `false`; as métricas por grupo foram preparadas; e o modo de adoção foi desativado. Essa transferência já está concluída e não precisa ser repetida. A proteção contra scale-in da original permite retirar a réplica ao reduzir a capacidade após os testes, preservando a possibilidade de substituição por falha de saúde.
+
+O estado Terraform permanece local e deve ser preservado junto aos parâmetros do ambiente. As alterações usam esse mesmo estado e são aplicadas por um responsável de cada vez. O exemplo `terraform.tfvars.example` mantém os serviços opcionais desativados para configuração explícita; ele não substitui os valores locais do ambiente já implantado.
+
+### Validações realizadas
+
+Os testes na AWS foram realizados em 07/12/2026 com a imagem implantada naquele momento. As verificações locais abaixo foram executadas na branch integrada à `dev`.
+
+| Validação | Resultado registrado |
+| --- | --- |
+| Terraform | Formatação e configuração aprovadas; 47 cenários simulados passaram, incluindo rede, ALB, ASG, adoção, SNS e WAF |
+| Inicialização do agente | 6 testes passaram, com comandos de instalação e assinatura simulados |
+| Aplicação | 132 testes passaram; lint e tipos aprovados |
+| Build local | Turbopack falhou ao iniciar o subprocesso de processamento do CSS; build não aprovado nessa execução |
+| Estresse de CPU | Pico próximo de 100%, escala de 1 para 2, nova EC2 saudável e notificação recebida por e-mail |
+| Estresse de memória | Pico de 80,56%, CPU abaixo de 2%, escala de 1 para 2 e nova EC2 saudável |
+| Carga HTTP em `/login` | 567 respostas 200, zero erros e p95 de 360 ms |
+| Recuperação de EC2 parada | Instância temporária substituída; substituta observada saudável em cerca de 4 min 10 s. Das 192 sondagens, 189 retornaram 200, uma retornou 502 e duas tiveram timeout |
+| Fluxos com duas EC2 | Login, navegação, envio/abertura de imagem e saída/nova entrada confirmados manualmente pela usuária |
+| WAF | GET normal retornou 200; GET sem User-Agent passou em `count` e retornou 403 em `block`. Os fluxos funcionais continuaram funcionando após ativar os bloqueios |
+
+As réplicas temporárias foram retiradas ao final dos testes, deixando capacidade desejada 1. O workflow de CI inclui as verificações da aplicação, os testes Terraform com AWS simulada e os testes de inicialização. Os scripts `infra/autoscaling/test_http_load.py` e `infra/waf/test_waf_probe.py` permitem repetir as sondagens externas separadamente da CI.
 
 ## Decisões de projeto
 
 | Decisão | Motivo |
 | --- | --- |
-| Sem banco de dados | O Cognito já guarda o perfil e o S3 lista os arquivos; menos custo e menos peças para operar. |
+| PostgreSQL para metadados | Associa os dados técnicos da mídia ao usuário e ao objeto no S3; o Cognito continua responsável pelas contas e pelo perfil. |
 | Upload direto ao S3 | Evita trafegar arquivos grandes pelo servidor. |
 | Controller, service e repository no perfil | Isola regras de negócio de HTTP e de Cognito, e facilita testar sem AWS. |
 | Next.js em modo `standalone` | Gera um servidor Node enxuto, simples de implantar na EC2 atrás de um proxy. |
-| Estado do Terraform local | Suficiente para uma pessoa aplicar a rede; para equipe, usar backend remoto. |
-
-## Limitações conhecidas
-
-Sem renovação de sessão, sem MFA (desafios adicionais bloqueiam o login), sem recuperação de senha e sem alteração de username ou e-mail. A data de criação do perfil depende da permissão IAM `cognito-idp:AdminGetUser`. Lista completa em [deploy-e-pendencias.md](deploy-e-pendencias.md).
+| ALB como entrada web | Centraliza HTTPS e encaminha as requisições para os destinos saudáveis. |
+| Auto Scaling com capacidade inicial 1 | Mantém uma instância normalmente e permite adicionar capacidade sob estresse. |
+| WAF validado em `count` antes de `block` | Permite observar as regras e verificar os fluxos antes de aplicar bloqueios. |
+| Estado do Terraform local | Mantém o mapeamento dos recursos já implantados, com aplicação das alterações por um responsável de cada vez. |
