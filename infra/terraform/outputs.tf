@@ -13,6 +13,11 @@ output "subnet_id" {
   value       = aws_subnet.web.id
 }
 
+output "public_subnet_ids" {
+  description = "Sub-redes públicas, em zonas diferentes, para o futuro ALB."
+  value       = [aws_subnet.web.id, aws_subnet.web_secondary.id]
+}
+
 output "security_group_id" {
   description = "Grupo de segurança a associar à EC2."
   value       = aws_security_group.web.id

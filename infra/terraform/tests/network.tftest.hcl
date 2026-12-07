@@ -1,11 +1,81 @@
 # Todos os cenários usam provedor simulado: não acessam a conta AWS.
-mock_provider "aws" {}
+mock_provider "aws" {
+  mock_resource "aws_subnet" {
+    defaults = {
+      availability_zone = "us-east-1a"
+    }
+  }
+}
 
 variables {
   aws_region        = "us-east-1"
   project_name      = "tes-testes"
   availability_zone = null
   admin_ipv4_cidr   = null
+}
+
+run "segunda_subrede_publica" {
+  command = apply
+
+  assert {
+    condition = (
+      aws_subnet.web_secondary.vpc_id == aws_vpc.main.id &&
+      aws_subnet.web_secondary.cidr_block == "10.0.2.0/24" &&
+      aws_subnet.web_secondary.cidr_block != aws_subnet.web.cidr_block &&
+      aws_subnet.web_secondary.availability_zone != aws_subnet.web.availability_zone &&
+      !aws_subnet.web_secondary.map_public_ip_on_launch
+    )
+    error_message = "A segunda sub-rede deve ter bloco próprio, outra zona e pertencer à VPC atual."
+  }
+
+  assert {
+    condition = (
+      aws_route_table_association.web_secondary.subnet_id == aws_subnet.web_secondary.id &&
+      aws_route_table_association.web_secondary.route_table_id == aws_route_table.web.id &&
+      aws_route.internet.route_table_id == aws_route_table.web.id &&
+      aws_route.internet.gateway_id == aws_internet_gateway.main.id
+    )
+    error_message = "A segunda sub-rede deve compartilhar a rota pública existente para o Internet Gateway."
+  }
+
+  assert {
+    condition = (
+      output.subnet_id == aws_subnet.web.id &&
+      length(output.public_subnet_ids) == 2 &&
+      output.public_subnet_ids[0] == aws_subnet.web.id &&
+      output.public_subnet_ids[1] == aws_subnet.web_secondary.id
+    )
+    error_message = "O output original deve ser preservado e o novo deve exportar as duas sub-redes na ordem esperada."
+  }
+}
+
+run "recusar_subredes_na_mesma_zona" {
+  command = plan
+
+  variables {
+    availability_zone           = "us-east-1a"
+    secondary_availability_zone = "us-east-1a"
+  }
+
+  expect_failures = [aws_subnet.web_secondary]
+}
+
+run "zonas_configuraveis_em_outra_regiao" {
+  command = plan
+
+  variables {
+    aws_region                  = "eu-west-1"
+    availability_zone           = "eu-west-1a"
+    secondary_availability_zone = "eu-west-1b"
+  }
+
+  assert {
+    condition = (
+      aws_subnet.web.availability_zone == "eu-west-1a" &&
+      aws_subnet.web_secondary.availability_zone == "eu-west-1b"
+    )
+    error_message = "As duas zonas devem poder ser configuradas para outra região."
+  }
 }
 
 run "rede_e_acesso_web" {

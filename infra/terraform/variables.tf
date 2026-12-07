@@ -23,6 +23,13 @@ variable "availability_zone" {
   default     = null
 }
 
+variable "secondary_availability_zone" {
+  description = "Zona da segunda sub-rede pública, na região escolhida e diferente da primeira zona."
+  type        = string
+  default     = "us-east-1b"
+  nullable    = false
+}
+
 variable "admin_ipv4_cidr" {
   description = "IPv4 público administrativo com /32 para SSH; null mantém SSH fechado."
   type        = string
