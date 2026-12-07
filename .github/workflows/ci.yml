@@ -36,3 +36,32 @@ jobs:
 
       - name: Gerar build da aplicação
         run: npm run build
+
+  infrastructure:
+    name: Terraform e inicialização com dependências simuladas
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v7
+
+      - name: Configurar Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.12.2
+          terraform_wrapper: false
+
+      - name: Verificar formatação
+        run: terraform -chdir=infra/terraform fmt -check -recursive
+
+      - name: Inicializar provedores sem backend
+        run: terraform -chdir=infra/terraform init -backend=false -lockfile=readonly -input=false
+
+      - name: Validar configuração
+        run: terraform -chdir=infra/terraform validate -no-color
+
+      - name: Executar testes com AWS simulada
+        run: terraform -chdir=infra/terraform test -no-color
+
+      - name: Testar inicialização sem instalar pacotes
+        run: python3 -B -m unittest discover -s infra/autoscaling/tests -v
