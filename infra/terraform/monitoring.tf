@@ -53,8 +53,8 @@ resource "aws_cloudwatch_metric_alarm" "alb" {
   evaluation_periods  = 2
   datapoints_to_alarm = 2
   treat_missing_data  = each.value.treat_missing_data
-  alarm_actions       = var.alb_alarm_action_arns
-  ok_actions          = var.alb_alarm_action_arns
+  alarm_actions       = distinct(concat(var.alb_alarm_action_arns, local.alarm_notification_actions))
+  ok_actions          = distinct(concat(var.alb_alarm_action_arns, local.alarm_notification_actions))
 
   dimensions = merge(
     { LoadBalancer = aws_lb.web[0].arn_suffix },

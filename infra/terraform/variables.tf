@@ -117,3 +117,14 @@ variable "alb_alarm_action_arns" {
   default     = []
   nullable    = false
 }
+
+variable "alarm_notification_email" {
+  description = "E-mail para alertas e recuperação dos alarmes do projeto com ALB ativo; null desativa o SNS. Exige confirmação por e-mail."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.alarm_notification_email == null ? true : can(regex("^[^[:space:]@]+@[^[:space:]@]+\\.[^[:space:]@]+$", var.alarm_notification_email))
+    error_message = "Informe um endereço de e-mail válido, sem espaços, ou null."
+  }
+}

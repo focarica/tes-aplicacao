@@ -57,3 +57,8 @@ output "alb_alarm_names" {
   description = "Alarmes do ALB e da aplicação; null enquanto o ALB estiver desativado."
   value       = var.enable_alb ? { for key, alarm in aws_cloudwatch_metric_alarm.alb : key => alarm.alarm_name } : null
 }
+
+output "alarm_notification_topic_arn" {
+  description = "Tópico SNS dos alarmes; o recebimento exige confirmar a assinatura por e-mail."
+  value       = try(aws_sns_topic.alarm_notifications[0].arn, null)
+}
