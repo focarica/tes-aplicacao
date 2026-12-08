@@ -32,7 +32,6 @@ const schema = z.object({
   }).optional(),
   description: z.string().max(500).optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
-  genre: z.string().trim().max(100).optional(),
 });
 const keySchema = z.string().min(1).max(1024);
 

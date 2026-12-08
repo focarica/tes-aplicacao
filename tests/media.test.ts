@@ -23,12 +23,10 @@ describe("media classification", () => {
       mimeType: "image/jpeg",
       description: "Viagem de ferias",
       tags: ["praia", "família"],
-      genre: "paisagem",
     });
     expect(text).toContain("viagem");
     expect(text).toContain("praia");
     expect(text).toContain("família");
-    expect(text).toContain("paisagem");
   });
 });
 

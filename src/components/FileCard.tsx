@@ -25,7 +25,6 @@ export default function FileCard({ file, onDeleted, onUpdated, layout = "grid" }
   const [name, setName] = useState(file.filename);
   const [description, setDescription] = useState(file.description ?? "");
   const [tagsText, setTagsText] = useState((file.tags ?? []).join(", "));
-  const [genre, setGenre] = useState(file.genre ?? "");
 
   async function remove() {
     if (!window.confirm(`Excluir "${file.filename}"? Esta ação não pode ser desfeita.`)) {
@@ -55,7 +54,7 @@ export default function FileCard({ file, onDeleted, onUpdated, layout = "grid" }
       const response = await fetch(`/api/files?key=${encodeURIComponent(file.s3Key)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ filename: name.trim(), description: description.trim(), tags, genre }),
+        body: JSON.stringify({ filename: name.trim(), description: description.trim(), tags }),
       });
       const json = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(json.error ?? "Não foi possível salvar.");
@@ -78,7 +77,6 @@ export default function FileCard({ file, onDeleted, onUpdated, layout = "grid" }
           ))}
         </div>
       )}
-      {file.genre && !editing && <p className="mt-1 text-xs text-stone-600">Gênero: {file.genre}</p>}
       {editing ? (
         <div className="mt-2 space-y-2">
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={150}
@@ -87,11 +85,9 @@ export default function FileCard({ file, onDeleted, onUpdated, layout = "grid" }
             className="w-full rounded-lg border border-sand-dark bg-parchment px-2 py-1.5 text-xs text-espresso" placeholder="Descrição" aria-label="Descrição" />
           <input value={tagsText} onChange={(e) => setTagsText(e.target.value)}
             className="w-full rounded-lg border border-sand-dark bg-parchment px-2 py-1.5 text-xs text-espresso" placeholder="Tags (separadas por vírgula)" aria-label="Tags" />
-          <input value={genre} onChange={(e) => setGenre(e.target.value)} maxLength={100}
-            className="w-full rounded-lg border border-sand-dark bg-parchment px-2 py-1.5 text-xs text-espresso" placeholder="Gênero" aria-label="Gênero" />
           <div className="flex gap-2">
             <button type="button" onClick={saveMeta} disabled={saving || !name.trim()} className="rounded-lg bg-espresso px-3 py-1.5 text-xs text-amber-50 hover:bg-espresso-light disabled:opacity-50">{saving ? "Salvando…" : "Salvar"}</button>
-            <button type="button" onClick={() => { setEditing(false); setName(file.filename); setDescription(file.description ?? ""); setTagsText((file.tags ?? []).join(", ")); setGenre(file.genre ?? ""); }} className="rounded-lg border border-sand-dark px-3 py-1.5 text-xs text-espresso hover:bg-sand">Cancelar</button>
+            <button type="button" onClick={() => { setEditing(false); setName(file.filename); setDescription(file.description ?? ""); setTagsText((file.tags ?? []).join(", ")); }} className="rounded-lg border border-sand-dark px-3 py-1.5 text-xs text-espresso hover:bg-sand">Cancelar</button>
           </div>
         </div>
       ) : (
