@@ -1,28 +1,34 @@
 # Infraestrutura AWS
 
-Terraform para criar VPC, sub-rede pública, Internet Gateway, tabela de rotas
-e grupo de segurança. A configuração foi aplicada em uma conta de teste e
-validada com um novo plano sem mudanças, rota ativa e regras HTTP/HTTPS.
-Conectividade com a aplicação depende da futura EC2.
+Terraform para gerenciar a rede, ALB HTTPS, captura opcional de AMI, Launch
+Template, Auto Scaling, alarmes CloudWatch, notificações SNS e WAF. A aplicação
+já está em execução atrás do ALB, com a EC2 original adotada pelo ASG.
+A arquitetura, o diagrama e os resultados dos testes estão em
+[docs/arquitetura.md](../docs/arquitetura.md#infraestrutura).
 
 ## Configuração
 
 Requisito: Terraform >= 1.7 e < 2.0. Os arquivos ficam em `infra/terraform`.
 
 - `main.tf`: provedor AWS, rede e grupo de segurança.
+- `alb.tf`: balanceamento, HTTPS, regras de acesso e health check.
+- `ami.tf` e `autoscaling.tf`: imagem, Launch Template, ASG e escala por CPU/RAM.
+- `monitoring.tf` e `notifications.tf`: alarmes do ALB e envio por SNS.
+- `waf.tf`: Web ACL regional e associação ao ALB.
 - `variables.tf`: configurações ajustáveis.
 - `outputs.tf`: IDs dos recursos criados.
 - `terraform.tfvars.example`: exemplo de valores locais.
-- `tests/network.tftest.hcl`: testes com provedor simulado.
+- `tests/`: testes de rede, ALB, ASG, adoção, SNS e WAF com provedor simulado.
 - `.terraform.lock.hcl`: versão e hashes do provedor instalado.
 
 - Região padrão: `us-east-1`, configurável em `terraform.tfvars`.
-- VPC: `10.0.0.0/16`; sub-rede: `10.0.1.0/24`.
-- Rota `0.0.0.0/0` para o Internet Gateway, em tabela própria da sub-rede.
+- VPC: `10.0.0.0/16`; sub-redes: `10.0.1.0/24` e `10.0.2.0/24`, em duas zonas.
+- Rota `0.0.0.0/0` para o Internet Gateway, associada às duas sub-redes.
 - Tags `Name`, `Project` e `ManagedBy`.
 - Nomes padrão: `tes-vpc`, `tes-subnet-public`, `tes-igw`, `tes-rt-public`
   e `tes-sg-web`, com prefixo configurável por `project_name`.
-- Sem atribuição automática de IP público; definir o endereço na etapa da EC2.
+- As sub-redes não atribuem IP público automaticamente. No modo público do ASG,
+  o Launch Template atribui o IP às novas EC2 para saída; a entrada web usa o ALB.
 
 A autenticação usa o perfil AWS ou as credenciais temporárias do ambiente.
 Não coloque credenciais nos arquivos Terraform. `.env.local` não é carregado.
@@ -36,7 +42,21 @@ locais da implantação. Esses valores não precisam entrar no `.env.local` do N
 | `aws_region` | `us-east-1` | Região da infraestrutura |
 | `project_name` | `tes` | Prefixo dos nomes e tag Project |
 | `availability_zone` | `null` | Opcional; a AWS seleciona uma zona |
+| `secondary_availability_zone` | `us-east-1b` | Segunda zona, diferente da primeira |
 | `admin_ipv4_cidr` | `null` | Opcional; IPv4 `/32` autorizado para SSH |
+| `enable_alb` | `false` | Ativa ALB e alarmes de disponibilidade |
+| `restrict_ec2_to_alb` | `false` | Restringe a entrada web da EC2 ao SG do ALB |
+| `create_application_ami` | `false` | Captura uma AMI da EC2 preparada |
+| `enable_autoscaling` | `false` | Ativa Launch Template, ASG e escala |
+| `autoscaling_capacity` | `1/1/2` | Capacidades mínima, desejada e máxima |
+| `alarm_notification_email` | `null` | Destinatário SNS, com confirmação por e-mail |
+| `enable_waf` | `false` | Ativa WAF regional no ALB |
+| `waf_mode` | `count` | Observação ou aplicação de bloqueios (`block`) |
+
+O exemplo mantém os serviços opcionais desativados para configuração explícita.
+O ambiente validado usa ALB/ASG/WAF ativos, WAF em `block`, entrada web restrita
+ao ALB e capacidade `1/1/2`. O ASG está fora do modo de adoção, que já foi concluído.
+Os demais parâmetros estão descritos em `variables.tf`.
 
 Selecione o perfil no terminal com `$env:AWS_PROFILE = "tes-projeto"`.
 
@@ -45,48 +65,60 @@ Selecione o perfil no terminal com `$env:AWS_PROFILE = "tes-projeto"`.
 Na raiz do projeto:
 
 ```powershell
-cd infra/terraform
-terraform init -backend=false
-terraform fmt -check -recursive
-terraform validate
-terraform test
+terraform -chdir=infra/terraform init -backend=false -lockfile=readonly
+terraform -chdir=infra/terraform fmt -check -recursive
+terraform -chdir=infra/terraform validate
+terraform -chdir=infra/terraform test
+python -B -m unittest discover -s infra/autoscaling/tests -v
 ```
 
 O `init` baixa o provedor e precisa de Internet. Os testes usam provedor AWS
 simulado e não precisam de credenciais nem criam recursos na conta.
+Os seis testes de inicialização exigem Python 3 e Bash e simulam download,
+assinatura e instalação do agente.
 
 ## Aplicação na AWS
 
 Com credenciais autorizadas configuradas, confirme a conta e as restrições
-do laboratório. Dentro de `infra/terraform`:
+do laboratório. Na raiz do repositório, use o estado e os parâmetros do ambiente
+existente. Não copie o exemplo sobre o `terraform.tfvars` ativo:
 
 ```powershell
-Copy-Item terraform.tfvars.example terraform.tfvars
-# Ajuste a região e os valores em terraform.tfvars.
-terraform init
-terraform plan "-out=rede.tfplan"
-terraform apply "rede.tfplan"
-terraform output
+aws sts get-caller-identity
+terraform -chdir=infra/terraform init -lockfile=readonly
+terraform -chdir=infra/terraform plan "-out=infra.tfplan"
+# Após revisar as ações propostas pelo plano:
+terraform -chdir=infra/terraform apply "infra.tfplan"
+terraform -chdir=infra/terraform output
 ```
 
 O `plan` consulta a AWS e mostra as mudanças; requer credenciais.
 O `apply` executa o plano salvo. Gere outro plano se alterar a configuração.
 O Terraform não adota recursos existentes apenas pelas tags; recursos criados
-fora dele precisam de importação antes de serem gerenciados.
+fora dele precisam de importação ou do procedimento de adoção apropriado.
+A captura da AMI reinicia a origem e cria snapshots. Atualizar o Launch Template
+afeta os próximos lançamentos; as EC2 existentes exigem atualização planejada.
 
 ## Grupo de segurança
 
-| Entrada TCP | Origem | Uso |
+| Destino | Entrada TCP | Origem e uso |
 | --- | --- | --- |
-| 80 | `0.0.0.0/0` | Redirecionamento HTTPS e ACME |
-| 443 | `0.0.0.0/0` | Site HTTPS |
-| 22, opcional | IPv4 administrativo `/32` | SSH |
+| ALB | 80 e 443 | Internet; HTTP redireciona para HTTPS |
+| EC2 | 443 | SG do ALB, com `restrict_ec2_to_alb = true` |
+| EC2 original, opcional | 22 | IPv4 administrativo `/32` para SSH |
 
 A porta 3000 não é liberada. Para incluir SSH, defina `admin_ipv4_cidr`
 em `terraform.tfvars` com o IP público real do administrador seguido de `/32`.
 O padrão `null` mantém SSH fechado. Alterar o IP ou voltar a `null` atualiza
-as regras gerenciadas no próximo apply. A saída IPv4 é permitida para instalação
-de dependências e acesso aos serviços AWS.
+as regras gerenciadas no próximo apply. As novas EC2 do ASG usam um SG exclusivo,
+sem entrada SSH nem par de chaves SSH, e exigem IMDSv2. A saída IPv4 permite
+instalar dependências e acessar os serviços AWS.
+
+O perfil existente `ec2-app-role` precisa das permissões da aplicação e de
+`CloudWatchAgentServerPolicy`. O módulo não altera essa role compartilhada.
+O operador precisa das permissões dos recursos ativados e de `iam:PassRole`
+para a role das EC2. Perfil IAM, certificado ACM, DNS, Cognito e bucket S3
+são configurados separadamente.
 
 ## Estado e trabalho em equipe
 
@@ -95,14 +127,16 @@ entre execuções: é ele que relaciona os arquivos aos recursos da conta.
 `terraform.tfvars`, planos e `.terraform/` também são ignorados.
 Versione `.terraform.lock.hcl`, que fixa a versão do provedor.
 
-Nesta etapa, mantenham um responsável por executar Terraform no mesmo diretório
-e estado. O colega recebe os outputs para criar a EC2; não deve aplicar esta
-mesma rede em outro computador sem acesso ao estado original. Para execução
-compartilhada, configurem um backend remoto com controle de acesso e bloqueio.
+Mantenham um responsável por aplicar alterações de cada vez usando o mesmo estado.
+Não apliquem a infraestrutura com um estado vazio em outro computador.
+Compartilhem `vpc_id` e os SGs da EC2 adotada e das novas EC2 com a frente de banco
+para configurar o acesso ao RDS. A adoção da EC2 original pelo ASG já foi concluída
+e está registrada no documento de arquitetura.
 
 ## Cognito e perfil
 
-O perfil usa os atributos do User Pool, sem banco de dados próprio.
+As contas e o perfil usam os atributos do User Pool existente; os metadados
+da mídia são armazenados separadamente no PostgreSQL.
 Configure `name`, `email`, `custom:description` e `custom:avatar_key`, incluindo
 as permissões de leitura/escrita do App Client. Username e email são somente
 leitura na aplicação atual. Cognito é regional e não fica dentro da VPC.
@@ -113,36 +147,28 @@ Consulte [Cognito](cognito/README.md) para a configuração completa.
 
 ## S3 (galeria)
 
-- Criar um bucket privado na mesma região do app, com Block Public Access,
-  criptografia padrão e ACLs desabilitadas.
-- CORS para a origem do app (`http://localhost:3000` em desenvolvimento):
-  `PUT`, `GET` e `HEAD`, com `ETag` exposto.
+- O ambiente usa o bucket privado `tes-app-es2`, com acesso aos objetos por
+  URLs pré-assinadas.
+- O CORS aplicado separadamente está em [s3/cors.json](s3/cors.json): permite
+  a origem HTTPS do novo domínio e mantém a origem HTTPS antiga na transição,
+  com `PUT`, `GET`, `HEAD` e `ETag` exposto. Para desenvolvimento local, configure
+  a origem `http://localhost:3000` no bucket de desenvolvimento.
 - Identidade do servidor com `s3:ListBucket` no bucket e `s3:PutObject`,
   `s3:GetObject` e `s3:DeleteObject` em `uploads/*` e `avatars/*`.
 - Prefixo por usuário (`uploads/{userId}/`), verificado no servidor antes de
   assinar ou excluir. Metadados de mídia ficam no PostgreSQL do RDS, não no S3.
 - Fotos de perfil em `avatars/{userId}/`, com URL assinada e remoção da foto
   anterior; a chave fica em `custom:avatar_key` no Cognito.
-- Configurar `S3_BUCKET` em `.env.local`. Adicionar a origem de produção ao
-  CORS e considerar expiração/ciclo de vida para objetos órfãos.
+- Configurar `S3_BUCKET` e a região na aplicação. CORS não torna os objetos públicos.
 - Para os metadados, configurar `DATABASE_URL` com o endpoint PostgreSQL do RDS
   e `DATABASE_SSL_CA` com o certificado CA da AWS, se necessário. Aplicar
   `infra/database/001_file_metadata.sql` uma vez para criar a tabela.
 
-## Validação e pendências
+## Validação realizada
 
-A identidade AWS precisa poder consultar, criar, atualizar e excluir os recursos
-de rede e suas tags. Verifique as permissões disponíveis no laboratório.
-
-Após aplicar, confira no console os CIDRs, gateway anexado, rota ativa,
-associação da sub-rede e regras do grupo. Um novo `terraform plan` deve indicar
-ausência de mudanças. A conectividade real depende da futura EC2.
-
-Os outputs incluem `vpc_id`, `subnet_id` e `security_group_id` para o responsável
-pelo servidor. Pendentes: EC2, IP público, associação do grupo, IAM Role e deploy
-com HTTPS. Cognito e S3 precisam das configurações e permissões descritas acima.
-A configuração Terraform atual provisiona somente a rede, não o User Pool nem o bucket.
-
-Para remover a rede, remova primeiro a EC2 e outros recursos dependentes criados
-pelo colega. Depois execute `terraform plan -destroy "-out=remocao.tfplan"`,
-revise e execute `terraform apply "remocao.tfplan"` usando o estado original.
+Foram aprovados 47 cenários Terraform com AWS simulada e seis testes de
+inicialização do agente. Na AWS, foram exercitados os gatilhos de CPU e RAM,
+a criação da segunda EC2, o acesso pelo ALB, as notificações por e-mail,
+a substituição de uma instância parada e o WAF em `count` e `block`.
+Os resultados completos, incluindo as verificações da aplicação, ficam
+centralizados em [Validações realizadas](../docs/arquitetura.md#validações-realizadas).
