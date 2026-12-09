@@ -19,7 +19,7 @@ const envSchema = z.object({
   S3_BUCKET: z.string().min(1),
 });
 
-function getS3Config() {
+export function getS3Config() {
   const parsed = envSchema.safeParse(process.env);
   if (!parsed.success) {
     throw Object.assign(new Error("S3 is not configured."), { name: "S3ConfigurationError" });
@@ -27,7 +27,7 @@ function getS3Config() {
   return parsed.data;
 }
 
-function getClient() {
+export function getClient() {
   const { AWS_REGION } = getS3Config();
   return new S3Client({ region: AWS_REGION });
 }
@@ -173,6 +173,12 @@ export async function listFiles(userId: string): Promise<FileRecord[]> {
   return files
     .filter((file): file is FileRecord => file !== null)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function assertFileExists(userId: string, key: string) {
+  assertKeyOwnership(userId, key);
+  const { S3_BUCKET } = getS3Config();
+  await getClient().send(new HeadObjectCommand({ Bucket: S3_BUCKET, Key: key }));
 }
 
 export async function deleteFile(userId: string, key: string) {

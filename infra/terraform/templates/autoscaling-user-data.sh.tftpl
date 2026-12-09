@@ -1,0 +1,52 @@
+#!/bin/bash
+set -euo pipefail
+
+# A aplicação e o nginx devem iniciar automaticamente a partir da AMI.
+agent_ctl=/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl
+if [ ! -x "$agent_ctl" ]; then
+  . /etc/os-release
+  if [ "$ID" != ubuntu ] || [ "$(dpkg --print-architecture)" != amd64 ]; then
+    echo 'A instalação automática do agente exige Ubuntu amd64.' >&2
+    exit 1
+  fi
+
+  if ! command -v curl >/dev/null || ! command -v gpg >/dev/null || [ ! -s /etc/ssl/certs/ca-certificates.crt ]; then
+    apt-get -o DPkg::Lock::Timeout=120 update
+    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends curl gnupg ca-certificates
+  fi
+
+  work_dir=$(mktemp -d /tmp/tes-cloudwatch.XXXXXX)
+  trap 'rm -rf -- "$work_dir"' EXIT
+  install -d -m 0700 "$work_dir/gnupg"
+  package_url=https://amazoncloudwatch-agent.s3.amazonaws.com/ubuntu/amd64/latest/amazon-cloudwatch-agent.deb
+
+  download() {
+    curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
+      --retry 3 --connect-timeout 10 --max-time 180 "$1" -o "$2"
+  }
+
+  download "$package_url" "$work_dir/agent.deb"
+  download "$package_url.sig" "$work_dir/agent.deb.sig"
+  download https://amazoncloudwatch-agent.s3.amazonaws.com/assets/amazon-cloudwatch-agent.gpg "$work_dir/agent.gpg"
+
+  gpg --no-options --batch --homedir "$work_dir/gnupg" --import "$work_dir/agent.gpg"
+  gpg --no-options --batch --homedir "$work_dir/gnupg" --status-fd 1 \
+    --verify "$work_dir/agent.deb.sig" "$work_dir/agent.deb" > "$work_dir/signature.status"
+  if ! awk -v expected=937616F3450B7D806CBD9725D58167303B789C72 \
+    '$1 == "[GNUPG:]" && $2 == "VALIDSIG" && ($3 == expected || $12 == expected) { valid = 1 } END { exit !valid }' \
+    "$work_dir/signature.status"; then
+    echo 'A assinatura não pertence à chave esperada do CloudWatch Agent.' >&2
+    exit 1
+  fi
+
+  dpkg -i "$work_dir/agent.deb"
+fi
+
+install -d -m 0755 /opt/aws/amazon-cloudwatch-agent/etc
+cat > /opt/aws/amazon-cloudwatch-agent/etc/cloudwatch-agent.json <<'CLOUDWATCH_CONFIG'
+${cloudwatch_config}
+CLOUDWATCH_CONFIG
+
+"$agent_ctl" -a fetch-config -m ec2 \
+  -c file:/opt/aws/amazon-cloudwatch-agent/etc/cloudwatch-agent.json -s
+systemctl enable amazon-cloudwatch-agent

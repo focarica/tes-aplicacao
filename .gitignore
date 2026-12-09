@@ -2,12 +2,16 @@
 /.next/
 /out/
 /coverage/
+/public/MediaInfoModule.wasm
 .env*
 !.env.example
 *.tsbuildinfo
 next-env.d.ts
 *.log
 .DS_Store
+
+# Certificado CA baixado para conectar ao RDS localmente.
+global-bundle.pem
 
 # Terraform: estado, provedores e valores locais. Versionar .terraform.lock.hcl.
 **/.terraform/
@@ -18,3 +22,4 @@ next-env.d.ts
 *.tfplan
 crash.log
 crash.*.log
+/dist/

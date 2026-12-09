@@ -1,11 +1,32 @@
 import { describe, expect, it } from "vitest";
-import { kindOf, MAX_AVATAR_BYTES, MAX_IMAGE_BYTES, MAX_OTHER_BYTES, MAX_VIDEO_BYTES, validateAvatar, validateUpload } from "../src/lib/media";
+import { fileSearchText, kindOf, MAX_AVATAR_BYTES, MAX_IMAGE_BYTES, MAX_OTHER_BYTES, MAX_VIDEO_BYTES, validateAvatar, validateUpload } from "../src/lib/media";
 
 describe("media classification", () => {
   it("classifies images, videos and documents", () => {
     expect(kindOf("image/png")).toBe("image");
     expect(kindOf("video/mp4")).toBe("video");
+    expect(kindOf("audio/mpeg")).toBe("audio");
     expect(kindOf("application/pdf")).toBe("other");
+  });
+
+  it("builds searchable text from filename, format and kind", () => {
+    const text = fileSearchText({ filename: "relatorio.PDF", mimeType: "application/pdf" });
+    expect(text).toContain("relatorio.pdf");
+    expect(text).toContain("pdf");
+    expect(text).toContain("application/pdf");
+    expect(text).toContain("documento");
+  });
+
+  it("includes description and tags in searchable text", () => {
+    const text = fileSearchText({
+      filename: "foto.jpg",
+      mimeType: "image/jpeg",
+      description: "Viagem de ferias",
+      tags: ["praia", "família"],
+    });
+    expect(text).toContain("viagem");
+    expect(text).toContain("praia");
+    expect(text).toContain("família");
   });
 });
 
@@ -13,6 +34,7 @@ describe("upload validation", () => {
   it("accepts allowed types within their size limit", () => {
     expect(validateUpload("image/png", 1024)).toBeNull();
     expect(validateUpload("video/mp4", MAX_VIDEO_BYTES)).toBeNull();
+    expect(validateUpload("audio/mpeg", 1024)).toBeNull();
     expect(validateUpload("application/pdf", 1024)).toBeNull();
   });
 

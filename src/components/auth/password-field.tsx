@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import Image from "next/image";
 
 export function PasswordField({
   name,
@@ -35,7 +36,7 @@ export function PasswordField({
         className="w-full rounded-xl border border-sand bg-white px-3 py-2 pr-12 text-stone-800 placeholder:text-stone-400 outline-none focus:ring-2 focus:ring-latte/50"
       />
       <button type="button" onClick={() => setVisible((value) => !value)} aria-label={visible ? "Ocultar senha" : "Mostrar senha"} className="absolute inset-y-0 right-2 flex w-8 items-center justify-center">
-        <img src={visible ? "/visibility_off_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg" : "/visibility_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg"} alt="" aria-hidden="true" className="h-5 w-5" />
+        <Image src={visible ? "/visibility_off_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg" : "/visibility_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg"} alt="" aria-hidden="true" width={20} height={20} className="h-5 w-5" />
       </button>
       </div>
       {requiresPolicy && <p className="text-xs text-stone-500">Mínimo de 8 caracteres, com maiúscula, minúscula, número e símbolo.</p>}

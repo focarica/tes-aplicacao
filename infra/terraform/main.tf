@@ -21,8 +21,9 @@ provider "aws" {
 }
 
 locals {
-  vpc_cidr    = "10.0.0.0/16"
-  subnet_cidr = cidrsubnet(local.vpc_cidr, 8, 1) # 10.0.1.0/24
+  vpc_cidr              = "10.0.0.0/16"
+  subnet_cidr           = cidrsubnet(local.vpc_cidr, 8, 1) # 10.0.1.0/24
+  secondary_subnet_cidr = cidrsubnet(local.vpc_cidr, 8, 2) # 10.0.2.0/24
 }
 
 resource "aws_vpc" "main" {
@@ -40,6 +41,22 @@ resource "aws_subnet" "web" {
   map_public_ip_on_launch = false # O IP público será definido na etapa da EC2.
 
   tags = { Name = "${var.project_name}-subnet-public" }
+}
+
+resource "aws_subnet" "web_secondary" {
+  vpc_id                  = aws_vpc.main.id
+  cidr_block              = local.secondary_subnet_cidr
+  availability_zone       = var.secondary_availability_zone
+  map_public_ip_on_launch = false
+
+  tags = { Name = "${var.project_name}-subnet-public-2" }
+
+  lifecycle {
+    precondition {
+      condition     = var.secondary_availability_zone != aws_subnet.web.availability_zone
+      error_message = "A segunda sub-rede pública deve usar uma zona diferente da sub-rede atual."
+    }
+  }
 }
 
 resource "aws_internet_gateway" "main" {
@@ -63,16 +80,28 @@ resource "aws_route_table_association" "web" {
   route_table_id = aws_route_table.web.id
 }
 
+resource "aws_route_table_association" "web_secondary" {
+  subnet_id      = aws_subnet.web_secondary.id
+  route_table_id = aws_route_table.web.id
+}
+
 resource "aws_security_group" "web" {
   name        = "${var.project_name}-sg-web"
   description = "HTTP/HTTPS for TES; optional SSH from one administrative IPv4"
   vpc_id      = aws_vpc.main.id
 
   tags = { Name = "${var.project_name}-sg-web" }
+
+  lifecycle {
+    precondition {
+      condition     = !var.restrict_ec2_to_alb || var.enable_alb
+      error_message = "Ative o ALB antes de restringir o acesso direto à EC2."
+    }
+  }
 }
 
 resource "aws_vpc_security_group_ingress_rule" "web" {
-  for_each = { http = 80, https = 443 }
+  for_each = var.restrict_ec2_to_alb ? {} : { http = 80, https = 443 }
 
   security_group_id = aws_security_group.web.id
   description       = each.key == "http" ? "HTTP redirect and ACME" : "HTTPS website"

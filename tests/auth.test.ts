@@ -16,7 +16,7 @@ describe("authentication input validation", () => {
       username: "ana",
       fullName: "Ana Silva",
       email: "ana@example.com",
-      password: "senha-simples",
+      password: "Senha-forte1",
       description: "  Fotógrafa  ",
     });
     expect(parsed.success).toBe(true);
@@ -25,7 +25,7 @@ describe("authentication input validation", () => {
       username: "ana",
       fullName: "Ana Silva",
       email: "not-an-email",
-      password: "senha-simples",
+      password: "Senha-forte1",
     }).success).toBe(false);
   });
 });
