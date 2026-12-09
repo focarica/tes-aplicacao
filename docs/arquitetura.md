@@ -2,7 +2,7 @@
 
 ## Visão geral
 
-O TES é uma aplicação **Next.js full-stack**: o mesmo projeto serve as telas (React) e executa o backend (Server Actions e Route Handlers). Os arquivos ficam no S3 e seus metadados são preparados para PostgreSQL no RDS, configurado via ambiente:
+O TES é uma aplicação **Next.js full-stack**: o mesmo projeto serve as telas (React) e executa o backend (Server Actions e Route Handlers). Os arquivos ficam no S3 e seus metadados ficam em PostgreSQL no RDS, configurado via ambiente:
 
 | Dado | Onde fica |
 | --- | --- |
@@ -121,7 +121,7 @@ uploads/{userId}/{uuid}__{nome-sanitizado}   galeria
 avatars/{userId}/...                          foto de perfil
 ```
 
-O prefixo do usuário é verificado no servidor antes de assinar URLs ou excluir. Os metadados ficam na tabela PostgreSQL `file_metadata`, vinculados pelo par `(user_id, content_key)`; não são enviados ao S3. `filename`, `description` e `tags` são colunas editáveis; renomear não copia nem reescreve o objeto no S3. A implementação usa `DATABASE_URL` e `DATABASE_SSL_CA`, e o schema está em `infra/database/001_file_metadata.sql` e `infra/database/002_file_metadata_fields.sql`.
+O prefixo do usuário é verificado no servidor antes de assinar URLs ou excluir. Os metadados ficam na tabela PostgreSQL `file_metadata`, vinculados pelo par `(user_id, content_key)`; não são enviados ao S3. A implementação usa `DATABASE_URL` e `DATABASE_SSL_CA`, e o schema está em `infra/database/001_file_metadata.sql`.
 
 Metadados técnicos são extraídos no navegador durante o upload (MediaInfo em WebAssembly; EXIF para imagens) e enviados a `PUT /api/files/metadata?key=...`. O frontend pode consultar pelo mesmo endpoint ou receber `metadata` na listagem `GET /api/files`. Sem `DATABASE_URL`, as rotas de metadados respondem 503 e a galeria segue listando os arquivos sem eles. Campos indisponíveis ou não suportados pelo formato são omitidos. EXIF pode incluir localização GPS.
 
@@ -151,7 +151,7 @@ Metadados técnicos são extraídos no navegador durante o upload (MediaInfo em 
 
 ## Infraestrutura
 
-![Arquitetura AWS com ALB HTTPS e WAF, duas sub-redes públicas em zonas distintas, EC2 no Auto Scaling, métricas no CloudWatch e notificações por SNS](img/arquitetura-aws-atualizada.jpeg)
+![Arquitetura AWS com ALB HTTPS, WAF e ACM, duas sub-redes públicas em zonas distintas, EC2 no Auto Scaling, RDS PostgreSQL em sub-redes privadas, métricas no CloudWatch e notificações por SNS](img/arquitetura-aws-rds.png)
 
 O acesso à aplicação ocorre por `https://app.tes-projeto1.dynv6.net`, cujo DNS aponta para o ALB. O WAF filtra as requisições recebidas pelo balanceador; o ALB encaminha o tráfego HTTPS aos destinos saudáveis. Em cada EC2, o nginx repassa as requisições para o Next.js em `127.0.0.1:3000`.
 
@@ -163,6 +163,10 @@ Configuração implantada e validada em 07/12/2026:
 | VPC | `tes-vpc`, com CIDR `10.0.0.0/16` |
 | Sub-redes públicas | `10.0.1.0/24` em `us-east-1a` e `10.0.2.0/24` em `us-east-1b` |
 | Rotas | As duas sub-redes usam `0.0.0.0/0` para o Internet Gateway |
+| Sub-redes privadas (banco) | `10.0.3.0/24` em `us-east-1a` e `10.0.4.0/24` em `us-east-1b`, sem rota para o Internet Gateway |
+| Rotas do banco | `tes-rtb-db-private`, somente com a rota local da VPC |
+| Banco de dados | RDS PostgreSQL `tes-rds-postgres`, banco `tesapp`, `db.t4g.micro`, 20 GiB, Single-AZ, sem acesso público |
+| Security Group do banco | `tes-sg-rds`, entrada TCP 5432 somente a partir do Security Group da EC2 |
 | ALB | `tes-alb`, distribuído nas duas zonas; porta 80 redireciona para HTTPS/443 com certificado ACM |
 | Security Groups | Entrada HTTPS das EC2 somente a partir do SG do ALB; novas EC2 usam SG próprio, sem entrada SSH |
 | EC2 | Instância original adotada pelo ASG; nginx e `nextapp.service` iniciam a aplicação automaticamente |
@@ -184,9 +188,29 @@ O health check do ALB consulta a aplicação para decidir o encaminhamento de tr
 
 O agente é configurado pelo user data nas novas EC2. Quando precisa ser instalado, o script verifica a assinatura GPG do pacote e a chave esperada antes da instalação. A instância adotada recebeu a configuração do agente e o monitoramento detalhado separadamente. A imagem contém a versão da aplicação instalada na captura; atualizar o repositório não atualiza automaticamente a AMI ou as instâncias em execução.
 
+### Banco de dados (RDS PostgreSQL)
+
+O RDS guarda os metadados dos arquivos na tabela `file_metadata`; os arquivos em si continuam no S3. O banco fica em sub-redes privadas e só as EC2 da aplicação chegam a ele, pela rede da VPC.
+
+| Item | Configuração |
+| --- | --- |
+| Rede | Duas sub-redes privadas em zonas distintas, reunidas no DB Subnet Group `tes-db-subnet-group`; a instância não tem acesso público |
+| Instância | `tes-rds-postgres`, PostgreSQL 18, `db.t4g.micro`, 20 GiB, Single-AZ |
+| Banco | `tesapp`, com a tabela `public.file_metadata` criada por `infra/database/001_file_metadata.sql` |
+| Acesso | `tes-sg-rds` aceita TCP 5432 somente do Security Group da EC2 |
+| Conexão | A aplicação lê `DATABASE_URL` e valida o certificado do RDS com `DATABASE_SSL_CA`; a conexão usa TLS |
+
+O caminho dos dados é: rota `/api/files/metadata` → `postgres-file-metadata.repository.ts` → RDS (porta 5432, TLS). A senha do banco e o certificado ficam apenas no ambiente do servidor, nunca no Git.
+
+Validações do banco:
+
+- Conexão da EC2 ao endpoint privado do RDS com `psql`, com TLS 1.3 confirmado.
+- Migration `001_file_metadata.sql` aplicada e tabela `file_metadata` conferida (`user_id`, `content_key`, `metadata` JSONB e `updated_at`).
+- Upload pela aplicação gravou o registro dos metadados, que continuou armazenado após reiniciar o serviço `nextapp`.
+
 ### Responsabilidade do Terraform
 
-O módulo `infra/terraform` gerencia a rede, o ALB e seus listeners, os Security Groups, a captura opcional da AMI, o Launch Template, o ASG, as políticas de escala, os alarmes, o SNS e o WAF. O perfil IAM, o certificado ACM, os registros DNS, o Cognito e o bucket S3 são recursos existentes usados pela configuração. O CORS do bucket está em `infra/s3/cors.json` e foi aplicado separadamente. A persistência PostgreSQL/RDS integra a frente de banco de dados da equipe.
+O módulo `infra/terraform` gerencia a rede, o ALB e seus listeners, os Security Groups, a captura opcional da AMI, o Launch Template, o ASG, as políticas de escala, os alarmes, o SNS e o WAF. O perfil IAM, o certificado ACM, os registros DNS, o Cognito e o bucket S3 são recursos existentes usados pela configuração. O CORS do bucket está em `infra/s3/cors.json` e foi aplicado separadamente. O RDS PostgreSQL, as sub-redes privadas, a tabela de rotas `tes-rtb-db-private` e o Security Group `tes-sg-rds` foram criados no console da AWS e ainda não são gerenciados pelo Terraform.
 
 | Arquivo | Responsabilidade |
 | --- | --- |

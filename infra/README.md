@@ -5,6 +5,8 @@ Template, Auto Scaling, alarmes CloudWatch, notificações SNS e WAF. A aplicaç
 já está em execução atrás do ALB, com a EC2 original adotada pelo ASG.
 A arquitetura, o diagrama e os resultados dos testes estão em
 [docs/arquitetura.md](../docs/arquitetura.md#infraestrutura).
+O RDS PostgreSQL e a rede privada do banco foram criados no console e não fazem parte do módulo;
+veja [Banco de dados (RDS PostgreSQL)](#banco-de-dados-rds-postgresql).
 
 ## Configuração
 
@@ -106,6 +108,7 @@ afeta os próximos lançamentos; as EC2 existentes exigem atualização planejad
 | ALB | 80 e 443 | Internet; HTTP redireciona para HTTPS |
 | EC2 | 443 | SG do ALB, com `restrict_ec2_to_alb = true` |
 | EC2 original, opcional | 22 | IPv4 administrativo `/32` para SSH |
+| RDS (`tes-sg-rds`) | 5432 | SG da EC2 da aplicação; sem acesso público |
 
 A porta 3000 não é liberada. Para incluir SSH, defina `admin_ipv4_cidr`
 em `terraform.tfvars` com o IP público real do administrador seguido de `/32`.
@@ -162,8 +165,40 @@ Consulte [Cognito](cognito/README.md) para a configuração completa.
 - Configurar `S3_BUCKET` e a região na aplicação. CORS não torna os objetos públicos.
 - Para os metadados, configurar `DATABASE_URL` com o endpoint PostgreSQL do RDS
   e `DATABASE_SSL_CA` com o certificado CA da AWS, se necessário. Aplicar
-  `infra/database/001_file_metadata.sql` e
-  `infra/database/002_file_metadata_fields.sql` uma vez, nesta ordem.
+  `infra/database/001_file_metadata.sql` uma vez para criar a tabela.
+
+## Banco de dados (RDS PostgreSQL)
+
+O RDS foi criado no console da AWS, fora do Terraform: não há recursos `aws_db_*`, nem as sub-redes
+privadas, em `infra/terraform`. Um `terraform apply` não altera esses recursos, mas eles precisam ser
+importados antes de serem gerenciados por código.
+
+| Recurso | Configuração |
+| --- | --- |
+| Sub-redes privadas | `10.0.3.0/24` (`us-east-1a`) e `10.0.4.0/24` (`us-east-1b`), na VPC `tes-vpc` |
+| Tabela de rotas | `tes-rtb-db-private`, apenas com a rota local |
+| DB Subnet Group | `tes-db-subnet-group`, com as duas sub-redes privadas |
+| Security Group | `tes-sg-rds`: TCP 5432 a partir do Security Group da EC2; sem acesso público |
+| Instância | `tes-rds-postgres`, PostgreSQL 18, `db.t4g.micro`, 20 GiB, Single-AZ |
+| Banco | `tesapp` |
+
+Como configurar a aplicação, em cada EC2:
+
+1. Em `.env.local`, definir `DATABASE_URL` com o endpoint privado do RDS e
+   `DATABASE_SSL_CA` com o certificado CA da AWS em PEM (use `\n` nas quebras de linha). A aplicação
+   valida o certificado, então sem a CA a conexão é recusada.
+2. Aplicar a migration uma vez, a partir de uma EC2, pois o banco não é acessível pela internet:
+
+```bash
+sudo apt install -y postgresql-client
+psql "$DATABASE_URL" -f infra/database/001_file_metadata.sql
+```
+
+3. Reiniciar o serviço: `sudo systemctl restart nextapp`.
+
+A senha do banco e o `.env.local` não vão para o Git nem para imagens (AMI) de máquina.
+Novas EC2 do Auto Scaling precisam estar no Security Group autorizado em `tes-sg-rds` e receber
+`DATABASE_URL` e `DATABASE_SSL_CA`; sem `DATABASE_URL`, as rotas de metadados respondem 503.
 
 ## Validação realizada
 

@@ -22,9 +22,9 @@ Aplicação web em que cada usuário se cadastra, entra e guarda **fotos, vídeo
 
 ### Na AWS
 
-![Arquitetura AWS da aplicação: usuário acessa por HTTPS o Internet Gateway da VPC tes-vpc; na sub-rede pública, a EC2 com nginx e Next.js e IP elástico 32.194.55.125 usa a IAM Role ec2-app-role para acessar o Cognito e o bucket S3 privado tes-app-es2; o AWS Budgets tem alerta de US$ 20](docs/img/arquitetura-aws.jpeg)
+![Arquitetura AWS da aplicação: o usuário acessa por HTTPS o Application Load Balancer, protegido por WAF e certificado ACM, que distribui as requisições para EC2 em Auto Scaling nas sub-redes públicas da VPC tes-vpc; as EC2 usam a IAM Role ec2-app-role para acessar o Cognito e o S3 e se conectam ao RDS PostgreSQL nas sub-redes privadas; CloudWatch e SNS monitoram e avisam por e-mail](docs/img/arquitetura-aws-rds.png)
 
-Região `us-east-1`. A EC2 fica na sub-rede pública da VPC `tes-vpc`, com IP elástico, e recebe o HTTPS no nginx, que repassa para o Next.js. A IAM Role `ec2-app-role` dá à aplicação acesso ao Cognito e ao bucket S3 privado, sem chaves no código. Configuração completa em [docs/arquitetura.md](docs/arquitetura.md#infraestrutura).
+Região `us-east-1`. O acesso é por HTTPS em `app.tes-projeto1.dynv6.net`: o ALB, com certificado ACM e WAF, distribui as requisições para as EC2 (nginx + Next.js) do Auto Scaling, em duas sub-redes públicas da VPC `tes-vpc`. A IAM Role `ec2-app-role` dá à aplicação acesso ao Cognito e ao bucket S3 privado, sem chaves no código. Os metadados dos arquivos ficam em um RDS PostgreSQL privado, em sub-redes sem rota para a internet, acessível somente pelas EC2 na porta 5432, com TLS. CloudWatch e SNS monitoram CPU e memória e avisam por e-mail. Configuração completa em [docs/arquitetura.md](docs/arquitetura.md#infraestrutura).
 
 ### Na aplicação
 
@@ -41,7 +41,7 @@ MVC adaptado ao Next.js, em camadas. Explicação completa em [docs/arquitetura.
 
 ## Stack
 
-Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS v4 · AWS SDK v3 (Cognito + S3) · Zod · Vitest · Terraform · EC2 + nginx.
+Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS v4 · AWS SDK v3 (Cognito + S3) · PostgreSQL (RDS, via `pg`) · Zod · Vitest · Terraform · EC2 + nginx.
 Detalhes e versões em [docs/stack.md](docs/stack.md).
 
 ## Como executar
