@@ -1,169 +1,262 @@
-# TES — Galeria privada com AWS
+# TES — Sistema de Gerenciamento Multimídia na AWS
 
-Aplicação web em que cada usuário se cadastra, entra e guarda **fotos, vídeos e documentos privados**, com perfil editável. Projeto da disciplina *Tópicos em Engenharia de Software — Computação em Nuvem* (UFPI).
+Aplicação web para armazenar, organizar, pesquisar e reproduzir imagens, áudios e vídeos privados por usuário.
 
-> **No ar:** <https://app.tes-projeto1.dynv6.net/>. A versão publicada ainda é anterior à API de perfil; veja as pendências em [docs/deploy-e-pendencias.md](docs/deploy-e-pendencias.md).
+O projeto integra desenvolvimento full-stack, persistência de dados e infraestrutura em nuvem. Foi desenvolvido para a disciplina **Tópicos em Engenharia de Software — Computação em Nuvem**, da UFPI.
 
-- **Autenticação:** AWS Cognito (cadastro com confirmação por e-mail, login, troca de senha).
-- **Armazenamento:** bucket S3 privado; o navegador envia os arquivos direto ao S3 por URL pré-assinada.
-- **Metadados:** nome, descrição, tags e dados técnicos de cada arquivo ficam em um PostgreSQL (RDS); o perfil vive nos atributos do Cognito.
-- **Vídeos:** cada upload entra numa fila SQS; workers com ffmpeg geram versões em 720p e 480p e uma miniatura, e o usuário escolhe a qualidade no player.
-- **Infraestrutura:** AWS em Terraform (VPC, ALB com WAF, Auto Scaling de EC2 para a aplicação e para os workers, RDS, SQS) e CI no GitHub Actions.
+**Aplicação:** https://app.tes-projeto1.dynv6.net
+
+## Visão geral
+
+Cada usuário possui uma galeria privada, acessível após autenticação.
+
+Os arquivos ficam em um bucket privado do Amazon S3. Seus nomes, descrições, tags e metadados técnicos são persistidos no Amazon RDS PostgreSQL.
+
+A autenticação e os dados do perfil são gerenciados pelo Amazon Cognito. O acesso à aplicação ocorre por HTTPS através de um Application Load Balancer, protegido pelo AWS WAF.
+
+A aplicação web é executada em EC2 com nginx e Next.js. O Auto Scaling permite adicionar capacidade conforme a utilização dos servidores.
 
 ## Funcionalidades
 
-| Área | O que faz |
+| Área | Recursos |
 | --- | --- |
-| Conta | Cadastro (nome, username, e-mail, senha, descrição), confirmação por código, login por e-mail e senha, logout |
-| Galeria | Upload direto ao S3, listagem por usuário, abas por tipo (imagem, vídeo, documento), busca por nome, tipo e formato, visualização em grade ou lista detalhada, prévia em modal, exclusão |
-| Conteúdo | Renomear, descrever e adicionar tags aos arquivos; metadados extraídos no upload (dimensões, duração, codecs, EXIF) |
-| Vídeo | Processamento assíncrono em 720p e 480p (só qualidades menores ou iguais à original), miniatura e seletor de qualidade na prévia, que mantém o ponto da reprodução ao trocar |
-| Perfil | Ver e editar nome e descrição, trocar foto e senha (username e e-mail são somente leitura) |
-| API REST | Perfil (`/api/profile`), arquivos, metadados (`/api/files/metadata`) e versões do vídeo (`/api/files/video`) — ver [docs/api.md](docs/api.md) |
+| Conta | Cadastro, confirmação por e-mail, login e logout |
+| Perfil | Consulta e edição de nome, descrição, foto e senha |
+| Upload | Envio de imagens, áudios, vídeos e documentos |
+| Galeria | Visualização em grade ou lista, com filtros por tipo |
+| Pesquisa | Busca por nome, descrição e tags |
+| Edição | Alteração das informações dos arquivos |
+| Visualização | Prévia de imagens e reprodução de áudio e vídeo |
+| Metadados | Extração e persistência de informações técnicas |
+| Download | Acesso aos arquivos por URLs temporárias |
+| Exclusão | Remoção dos arquivos e dos metadados associados |
 
-## Arquitetura
+A aplicação verifica a identidade do usuário e a propriedade dos objetos antes de permitir acesso ou alterações.
 
-### Na AWS
+Os vídeos são reproduzidos na qualidade do arquivo original enviado.
 
-![Arquitetura AWS da aplicação: o usuário acessa por HTTPS o Application Load Balancer, protegido por WAF e certificado ACM, que distribui as requisições para EC2 em Auto Scaling nas sub-redes públicas da VPC tes-vpc; as EC2 usam a IAM Role ec2-app-role para acessar o Cognito e o S3 e se conectam ao RDS PostgreSQL nas sub-redes privadas; CloudWatch e SNS monitoram e avisam por e-mail](docs/img/arquitetura-aws-rds.png)
+## Como os arquivos são tratados
 
-Região `us-east-1`. O acesso é por HTTPS em `app.tes-projeto1.dynv6.net`: o ALB, com certificado ACM e WAF, distribui as requisições para as EC2 (nginx + Next.js) do Auto Scaling, em duas sub-redes públicas da VPC `tes-vpc`. A IAM Role `ec2-app-role` dá à aplicação acesso ao Cognito e ao bucket S3 privado, sem chaves no código. Os metadados dos arquivos ficam em um RDS PostgreSQL privado, em sub-redes sem rota para a internet, acessível somente pelas EC2 na porta 5432, com TLS. CloudWatch e SNS monitoram CPU e memória e avisam por e-mail. Configuração completa em [docs/arquitetura.md](docs/arquitetura.md#infraestrutura).
+1. O usuário entra na aplicação pelo Cognito.
+2. A aplicação prepara uma URL pré-assinada para o upload.
+3. O navegador envia o arquivo diretamente ao S3.
+4. Os metadados extraídos são enviados à API.
+5. As informações são persistidas no PostgreSQL.
+6. A galeria associa os arquivos aos seus metadados.
+7. A visualização e o download utilizam URLs temporárias de leitura.
 
-### Na aplicação
+Ao editar nome, descrição ou tags, as informações são atualizadas no banco. A chave do objeto no S3 permanece estável.
 
-```mermaid
-flowchart LR
-    B[Navegador] -->|Server Actions / API| N[Next.js]
-    N --> C[Controller] --> S[Service] --> R[Repository] --> COG[(Cognito)]
-    R --> PG[(PostgreSQL RDS)]
-    N -->|URL pré-assinada| B
-    B -->|PUT direto| S3[(S3 privado)]
-    S --> S3
-    S3 -->|evento do upload| Q[[Fila SQS]]
-    Q --> W[Worker ffmpeg] -->|versões e miniatura| S3
-    W --> PG
-```
+## Arquitetura AWS
 
-MVC adaptado ao Next.js, em camadas. Explicação completa em [docs/arquitetura.md](docs/arquitetura.md).
+![Arquitetura da aplicação na AWS](docs/img/arquitetura-aws-rds.png)
 
-## Stack
+| Serviço | Responsabilidade |
+| --- | --- |
+| Amazon Cognito | Autenticação e dados do perfil |
+| Amazon S3 | Armazenamento privado dos arquivos |
+| Amazon RDS PostgreSQL | Persistência dos metadados |
+| Amazon EC2 | Execução da aplicação Next.js com nginx |
+| Application Load Balancer | Entrada HTTPS e distribuição das requisições |
+| AWS Certificate Manager | Certificado HTTPS utilizado pelo ALB |
+| EC2 Auto Scaling | Escala e recuperação das instâncias |
+| Amazon CloudWatch | Métricas e alarmes |
+| Amazon SNS | Notificações dos alarmes |
+| AWS WAF | Filtragem das requisições recebidas pelo ALB |
 
-Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS v4 · AWS SDK v3 (Cognito, S3, SQS) · ffmpeg · PostgreSQL (RDS, via `pg`) · Zod · Vitest · Terraform · EC2 + nginx · GitHub Actions.
-Detalhes e versões em [docs/stack.md](docs/stack.md).
+A infraestrutura utiliza a região `us-east-1`.
 
-## Como executar
+### Rede, aplicação e balanceamento
 
-Requisitos: **Node.js 22** (ver `.nvmrc`) e npm.
+A VPC possui duas sub-redes públicas, em zonas de disponibilidade distintas, para o ALB e as instâncias da aplicação, além de duas sub-redes privadas destinadas ao RDS.
+
+O ALB encaminha as requisições aos destinos saudáveis. As instâncias executam nginx e Next.js, e sua entrada web aceita tráfego proveniente do Security Group do ALB.
+
+O Auto Scaling utiliza uma AMI da aplicação e um Launch Template. As políticas de escala consideram a utilização de CPU ou memória acima de 80%.
+
+O health check consulta a rota `/api/health` para verificar a disponibilidade da aplicação.
+
+### Persistência
+
+O RDS fica nas sub-redes privadas, sem acesso direto à internet, com conexões autorizadas pelos Security Groups na porta 5432 e protegidas por TLS.
+
+Os arquivos permanecem no S3. O banco mantém os dados associados aos objetos, identificados pelo usuário e pela chave do conteúdo.
+
+### Monitoramento
+
+O CloudWatch acompanha métricas dos serviços e das instâncias. A utilização de memória é coletada pelo CloudWatch Agent.
+
+Os alarmes acompanham utilização de recursos, saúde dos destinos e erros HTTP. As notificações são encaminhadas por SNS para o e-mail configurado.
+
+### Provisionamento
+
+O Terraform gerencia os recursos declarados em `infra/terraform`, incluindo a rede pública, balanceamento, escala, monitoramento e WAF.
+
+O RDS e sua rede privada foram provisionados pelo console e estão documentados separadamente.
+
+Consulte [Arquitetura](docs/arquitetura.md) e [Infraestrutura](infra/README.md).
+
+## Tecnologias
+
+| Camada | Tecnologias |
+| --- | --- |
+| Aplicação | Next.js 16, React 19 e TypeScript |
+| Interface | Tailwind CSS |
+| Validação | Zod |
+| Integração AWS | AWS SDK para JavaScript |
+| Persistência | PostgreSQL com `pg` |
+| Metadados | MediaInfo e EXIF |
+| Testes | Vitest |
+| Qualidade | ESLint e TypeScript |
+| Infraestrutura | Terraform |
+| Integração contínua | GitHub Actions |
+
+## Executar em desenvolvimento
+
+### Pré-requisitos
+
+- Node.js 22 e npm.
+- Cognito e bucket S3 configurados.
+- Credenciais temporárias ou perfil AWS para desenvolvimento.
+- Conexão PostgreSQL com TLS para as operações de metadados.
+- Variáveis de ambiente preenchidas conforme `.env.example`.
+
+### Instalação
 
 ```bash
-git clone https://github.com/focarica/tes-aplicacao.git
+git clone --branch dev https://github.com/focarica/tes-aplicacao.git
 cd tes-aplicacao
-npm ci
-cp .env.example .env.local   # preencha com os dados do Cognito e do S3
-npm run dev                  # http://localhost:3000
+npm ci --include=dev
+cp .env.example .env.local
 ```
 
-Cadastro, login e galeria precisam de um User Pool do Cognito e de um bucket S3 já criados. O passo a passo completo está em [docs/como-rodar-e-testar.md](docs/como-rodar-e-testar.md).
+Preencha `.env.local` antes de iniciar a aplicação.
 
-### Scripts
-
-| Comando | Função |
+| Configuração | Finalidade |
 | --- | --- |
-| `npm run dev` | Servidor de desenvolvimento |
-| `npm run build` / `npm start` | Build de produção (modo `standalone`) e execução |
-| `npm test` | Testes automatizados (Vitest, sem chamadas reais à AWS) |
-| `npm run typecheck` | Checagem de tipos (`tsc --noEmit`) |
-| `npm run lint` | ESLint com zero avisos permitidos |
+| `AWS_REGION` | Região dos serviços AWS |
+| `COGNITO_USER_POOL_ID` | User Pool utilizado na autenticação |
+| `COGNITO_CLIENT_ID` | App Client do Cognito |
+| `COGNITO_CLIENT_SECRET` | Segredo do App Client, quando aplicável |
+| `S3_BUCKET` | Bucket dos arquivos |
+| `DATABASE_URL` | Conexão PostgreSQL |
+| `DATABASE_SSL_CA` | Certificado CA fornecido ao cliente PostgreSQL, quando utilizado |
 
-## Estrutura do repositório
+O acesso ao RDS privado exige conectividade pela rede autorizada. A configuração de TLS está descrita na documentação de infraestrutura.
+
+Aplique as migrations de `infra/database` na ordem numérica antes de utilizar as funcionalidades que dependem do banco.
+
+### Iniciar a aplicação
+
+```bash
+npm run dev
+```
+
+Acesse http://localhost:3000.
+
+O passo a passo completo está em [Como executar e testar](docs/como-rodar-e-testar.md).
+
+## Comandos disponíveis
+
+| Comando | Finalidade |
+| --- | --- |
+| `npm run dev` | Iniciar o ambiente de desenvolvimento |
+| `npm run build` | Gerar o build de produção |
+| `npm test` | Executar os testes automatizados |
+| `npm run lint` | Verificar o código com ESLint |
+| `npm run typecheck` | Verificar os tipos TypeScript |
+
+## Build e execução em produção
+
+O projeto utiliza a saída `standalone` do Next.js:
+
+```bash
+npm ci --include=dev
+npm run build
+cp -r public .next/standalone/
+cp -r .next/static .next/standalone/.next/
+node .next/standalone/server.js
+```
+
+Na AWS, a aplicação é executada como serviço atrás do nginx e do ALB.
+
+As atualizações preservam a configuração do ambiente e devem aplicar as migrations necessárias antes da troca da versão publicada.
+
+A AMI e o Launch Template devem acompanhar o deploy para que novas instâncias recebam a mesma versão.
+
+O GitHub Actions executa a integração contínua. A publicação no ambiente AWS ocorre em uma etapa operacional separada.
+
+## Testes e integração contínua
+
+A CI verifica:
+
+- Testes automatizados da aplicação.
+- ESLint.
+- Tipos TypeScript.
+- Build de produção.
+- Formatação e validação do Terraform.
+- Cenários de infraestrutura com AWS simulada.
+- Inicialização do CloudWatch Agent com dependências simuladas.
+
+As validações no ambiente AWS incluem:
+
+- Login e consulta do perfil.
+- Upload e download de arquivos.
+- Edição e persistência dos metadados.
+- Exclusão dos arquivos e dos registros associados.
+- Escala por CPU e memória.
+- Funcionamento com duas EC2.
+- Recuperação de instâncias.
+- Envio de notificações por e-mail.
+
+[Consultar execuções da CI](https://github.com/focarica/tes-aplicacao/actions/workflows/ci.yml).
+
+## Segurança
+
+- Autenticação com Cognito e verificação dos tokens no servidor.
+- Sessão em cookie `HttpOnly`, com `Secure` em produção.
+- Verificação do proprietário dos objetos.
+- Bucket privado e URLs pré-assinadas com validade temporária.
+- Uso de IAM Role nas EC2.
+- Banco privado com conexão TLS.
+- Entrada web das EC2 restrita ao ALB.
+- HTTPS com ACM.
+- WAF aplicado às requisições recebidas pelo balanceador.
+- Segredos mantidos no ambiente do servidor e fora do Git.
+
+## Estrutura principal
 
 ```text
 src/
-  app/            Páginas, layouts, Server Actions e rotas de API
-  components/     Componentes de interface (auth, galeria, perfil)
-  controllers/    Sessão, validação (Zod) e tradução de erros em status HTTP
-  services/       Regras de negócio (perfil, foto, vídeos, contrato de autenticação)
-  repositories/   Acesso a dados (Cognito e PostgreSQL)
+  app/            Páginas, Server Actions e APIs
+  components/     Componentes da interface
+  controllers/    Validação e tratamento das requisições
+  services/       Regras de negócio
+  repositories/   Persistência e acesso aos dados
   models/         Tipos e contratos
-  lib/auth/       Adaptadores Cognito, sessão (cookie + JWT) e validação
-  lib/aws/        Adaptadores S3 (presign, listagem, exclusão) e armazenamento das versões de vídeo
-  lib/db/         Conexão com o PostgreSQL
-  lib/video/      Chaves de upload e biblioteca de vídeos da aplicação
-  worker/         Worker de vídeo: consumo da fila SQS e ffmpeg
-tests/            Testes unitários e de fluxo (Vitest)
-infra/            Terraform (rede, Auto Scaling, banco, WAF) e guias de Cognito e S3
-.github/          Pipeline de CI (testes, lint e build em PRs)
-docs/             Documentação do projeto
+  lib/            Integrações e utilitários
+
+tests/            Testes automatizados
+infra/            Terraform, migrations e configurações AWS
+docs/             Documentação técnica
+.github/          Workflows de integração contínua
 ```
-
-## Frontend
-
-O visual segue o projeto `gallery-TES`: Tailwind CSS v4, paleta em
-`src/app/globals.css` (parchment, cream, sand, espresso e latte), cards
-arredondados e layout responsivo. As telas de início, login, cadastro,
-confirmação e dashboard usam o mesmo tema.
-
-O dashboard exibe a galeria com abas por tipo, busca por nome, tipo e formato,
-visualização em grade ou lista detalhada, estado vazio, upload, edição de nome,
-descrição e tags, e exclusão. Na prévia de um vídeo já processado, o campo
-"Qualidade" permite alternar entre o original, 720p e 480p sem perder o ponto
-da reprodução. O envio usa URL pré-assinada e vai direto do navegador para o S3; a
-listagem lê o prefixo do usuário autenticado e devolve URLs de visualização
-assinadas. É preciso configurar o bucket e `S3_BUCKET` (ver `infra/README.md`).
-
-O cabeçalho do dashboard mostra "Galeria" ou "Perfil" no canto superior esquerdo,
-em Geist Mono e com animação a cada troca de rota, e a foto e o nome do usuário
-no canto direito. Clicar no usuário abre um menu com "Editar perfil" e "Galeria".
-O botão vermelho de sair fica no rodapé, também à direita. Cada navegação exibe
-um overlay de tela cheia (montado no `body`) com fundo escuro, e as páginas e
-menus entram com animação (respeitando `prefers-reduced-motion`). Imagens
-aparecem de uma vez, sem desenho progressivo. O modal de prévia de mídia fica
-centralizado na janela e anima na abertura e no fechamento. Em
-`/dashboard/perfil` foto, dados e edição ficam no mesmo card; clicar na foto abre
-o seletor de arquivo (com ícone de pincel no hover). O usuário vê nome, username,
-email, foto, descrição e data de criação, edita nome e descrição e altera a
-senha. Username e email são somente leitura nesta versão.
-
-Limites de upload: 50 MB por imagem, 500 MB por vídeo e 100 MB por documento.
-
-## Backend de perfil: o que foi feito e como foi integrado
-
-O backend de perfil implementa as camadas previstas na organização acima, sem
-banco de dados novo: o perfil continua nos atributos do Cognito e a foto no S3.
-
-```text
-Telas (Server Actions) ─┐
-API /api/profile ───────┴─> controller ─> serviço ─> repositório ─> Cognito
-                                             └──────────────────────> S3 (foto)
-```
-
-**O que foi feito**
-
-- `src/repositories/cognito-user.repository.ts`: lê e grava o perfil no Cognito
-  e recusa acessar o perfil de outro usuário.
-- `src/services/user.service.ts`: regras do perfil e da foto (dono do arquivo,
-  imagem de até 5 MB, remoção do envio quando algo falha e da foto anterior). O
-  perfil devolvido não inclui a chave interna da foto.
-- `src/controllers/profile.controller.ts`: exige sessão verificada, valida a
-  entrada com Zod, com mensagens em português, e traduz erros em status HTTP.
-- `src/app/api/profile`: API REST de perfil (ver [docs/api.md](docs/api.md)).
-- 75 testes automatizados novos, sem chamadas à AWS.
 
 ## Documentação
 
 | Documento | Conteúdo |
 | --- | --- |
-| [docs/stack.md](docs/stack.md) | Tecnologias, versões e o papel de cada uma |
-| [docs/arquitetura.md](docs/arquitetura.md) | Camadas, fluxos (login, upload, perfil), segurança, infraestrutura na AWS e decisões |
-| [docs/api.md](docs/api.md) | Rotas HTTP, formatos e códigos de erro |
-| [docs/como-rodar-e-testar.md](docs/como-rodar-e-testar.md) | Configuração, variáveis, execução, testes, build |
-| [docs/processamento-de-video.md](docs/processamento-de-video.md) | Fila SQS e workers que geram as versões e a miniatura dos vídeos |
-| [infra/README.md](infra/README.md) | Terraform da rede, Security Group, IAM e S3 |
-| [infra/cognito/README.md](infra/cognito/README.md) | Configuração do User Pool e App Client |
-| [docs/deploy-e-pendencias.md](docs/deploy-e-pendencias.md) | Estado da publicação, como publicar uma nova versão, pendências, limitações e problemas conhecidos |
+| [Arquitetura](docs/arquitetura.md) | Componentes, fluxos e decisões |
+| [Infraestrutura](infra/README.md) | Terraform, rede, serviços AWS e RDS |
+| [API](docs/api.md) | Rotas, formatos e respostas |
+| [Execução e testes](docs/como-rodar-e-testar.md) | Configuração e verificações |
+| [Stack](docs/stack.md) | Tecnologias utilizadas |
 
-## Convenções
+## Desenvolvimento e colaboração
 
-- Código e mensagens ao usuário em português; commits no padrão *Conventional Commits* (`feat:`, `fix:`, `docs:`, `refactor:`).
-- Segredos ficam só no servidor (`.env.local`, nunca com prefixo `NEXT_PUBLIC_`) e não vão para o Git.
-- Este projeto usa uma versão do Next.js com mudanças incompatíveis; consulte `AGENTS.md` e `node_modules/next/dist/docs/` antes de alterar convenções do framework.
+- Desenvolver alterações em branches associadas às tarefas.
+- Utilizar mensagens de commit no padrão Conventional Commits.
+- Submeter alterações por pull request para revisão.
+- Executar as verificações pertinentes antes da integração.
+- Manter credenciais, estados Terraform e arquivos de ambiente fora do Git.
+- Consultar `AGENTS.md` antes de alterar o projeto.
