@@ -3,6 +3,8 @@ import { z } from "zod";
 import { getAuthenticatedUser } from "@/lib/auth/session";
 import { assertFileExists, deleteFile, listFiles } from "@/lib/aws/s3";
 import { postgresFileMetadataRepository } from "@/repositories/postgres-file-metadata.repository";
+import { parseUploadKey } from "@/lib/video/keys";
+import { getVideoLibrary } from "@/lib/video/app-library";
 
 const keySchema = z.string().min(1).max(1024);
 const patchSchema = z.object({
@@ -71,6 +73,12 @@ export async function DELETE(request: Request) {
   try {
     await deleteFile(user.userId, parsed.data);
     if (process.env.DATABASE_URL) await postgresFileMetadataRepository.delete(user.userId, parsed.data);
+    const video = parseUploadKey(parsed.data);
+    if (video && process.env.DATABASE_URL) {
+      // Versões geradas pelos workers; uma falha aqui não desfaz a exclusão do original.
+      await getVideoLibrary().remove(user.userId, video.contentId)
+        .catch((error: unknown) => console.error("remove processed video failed", error));
+    }
     return NextResponse.json({ ok: true });
   } catch (error) {
     if (errorName(error) === "ForbiddenError") {
