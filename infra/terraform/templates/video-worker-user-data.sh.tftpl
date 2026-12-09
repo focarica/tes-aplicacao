@@ -1,0 +1,78 @@
+#!/bin/bash
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+
+# Dependências do worker: ffmpeg para converter, git para baixar o código.
+apt-get -o DPkg::Lock::Timeout=300 update
+apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends ffmpeg git ca-certificates curl xz-utils
+
+download() {
+  curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location \
+    --retry 3 --connect-timeout 10 --max-time 300 "$1" -o "$2"
+}
+
+# Node.js oficial, conferido pelo SHASUMS256 publicado pelo projeto.
+node_version='${node_version}'
+work_dir=$(mktemp -d /tmp/tes-video-worker.XXXXXX)
+trap 'rm -rf -- "$work_dir"' EXIT
+tarball="node-v$node_version-linux-x64.tar.xz"
+download "https://nodejs.org/dist/v$node_version/$tarball" "$work_dir/$tarball"
+download "https://nodejs.org/dist/v$node_version/SHASUMS256.txt" "$work_dir/SHASUMS256.txt"
+(cd "$work_dir" && grep " $tarball\$" SHASUMS256.txt | sha256sum -c -)
+tar -xJf "$work_dir/$tarball" -C /usr/local --strip-components=1
+
+# A DATABASE_URL tem senha: vem do SSM Parameter Store, nunca deste script.
+if [ ! -x /snap/bin/aws ]; then
+  snap install aws-cli --classic
+fi
+database_url=$(/snap/bin/aws ssm get-parameter --region '${region}' \
+  --name '${database_url_parameter}' --with-decryption \
+  --query Parameter.Value --output text)
+
+# Certificado das CAs do RDS, em uma linha com \n, como src/lib/db/postgres.ts espera.
+download "https://truststore.pki.rds.amazonaws.com/${region}/${region}-bundle.pem" "$work_dir/rds-ca.pem"
+ca_bundle=$(awk 'BEGIN { ORS = "\\n" } { print }' "$work_dir/rds-ca.pem")
+
+id tes-worker >/dev/null 2>&1 || useradd --system --create-home --home-dir /opt/tes-video-worker --shell /usr/sbin/nologin tes-worker
+app_dir=/opt/tes-video-worker/app
+rm -rf "$app_dir"
+git clone --depth 1 --branch '${repository_ref}' '${repository_url}' "$app_dir"
+cd "$app_dir"
+npm ci --no-audit --no-fund
+npm run worker:build
+chown -R tes-worker:tes-worker /opt/tes-video-worker
+install -d -m 0700 -o tes-worker -g tes-worker /var/lib/tes-video
+
+umask 077
+{
+  printf 'export AWS_REGION=%q\n' '${region}'
+  printf 'export S3_BUCKET=%q\n' '${bucket}'
+  printf 'export VIDEO_QUEUE_URL=%q\n' '${queue_url}'
+  printf 'export VIDEO_RENDITIONS=%q\n' '${renditions}'
+  printf 'export VIDEO_WORK_DIR=%q\n' /var/lib/tes-video
+  printf 'export DATABASE_URL=%q\n' "$database_url"
+  printf 'export DATABASE_SSL_CA=%q\n' "$ca_bundle"
+} > /etc/tes-video-worker.env
+chown tes-worker:tes-worker /etc/tes-video-worker.env
+
+cat > /etc/systemd/system/tes-video-worker.service <<'UNIT'
+[Unit]
+Description=TES video worker (fila SQS + ffmpeg)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=tes-worker
+WorkingDirectory=/opt/tes-video-worker/app
+ExecStart=/bin/bash -c '. /etc/tes-video-worker.env && exec /usr/local/bin/node --conditions=react-server dist/worker.cjs'
+Restart=always
+RestartSec=10
+KillSignal=SIGTERM
+TimeoutStopSec=900
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now tes-video-worker.service
