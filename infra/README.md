@@ -165,7 +165,8 @@ Consulte [Cognito](cognito/README.md) para a configuração completa.
 - Configurar `S3_BUCKET` e a região na aplicação. CORS não torna os objetos públicos.
 - Para os metadados, configurar `DATABASE_URL` com o endpoint PostgreSQL do RDS
   e `DATABASE_SSL_CA` com o certificado CA da AWS, se necessário. Aplicar
-  `infra/database/001_file_metadata.sql` uma vez para criar a tabela.
+  `infra/database/001_file_metadata.sql` e
+  `infra/database/002_file_metadata_fields.sql` uma vez, nesta ordem.
 
 ## Banco de dados (RDS PostgreSQL)
 
@@ -187,11 +188,12 @@ Como configurar a aplicação, em cada EC2:
 1. Em `.env.local`, definir `DATABASE_URL` com o endpoint privado do RDS e
    `DATABASE_SSL_CA` com o certificado CA da AWS em PEM (use `\n` nas quebras de linha). A aplicação
    valida o certificado, então sem a CA a conexão é recusada.
-2. Aplicar a migration uma vez, a partir de uma EC2, pois o banco não é acessível pela internet:
+2. Aplicar as migrations, nesta ordem, a partir de uma EC2, pois o banco não é acessível pela internet:
 
 ```bash
 sudo apt install -y postgresql-client
 psql "$DATABASE_URL" -f infra/database/001_file_metadata.sql
+psql "$DATABASE_URL" -f infra/database/002_file_metadata_fields.sql
 ```
 
 3. Reiniciar o serviço: `sudo systemctl restart nextapp`.

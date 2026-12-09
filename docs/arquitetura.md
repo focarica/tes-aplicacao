@@ -121,7 +121,7 @@ uploads/{userId}/{uuid}__{nome-sanitizado}   galeria
 avatars/{userId}/...                          foto de perfil
 ```
 
-O prefixo do usuário é verificado no servidor antes de assinar URLs ou excluir. Os metadados ficam na tabela PostgreSQL `file_metadata`, vinculados pelo par `(user_id, content_key)`; não são enviados ao S3. A implementação usa `DATABASE_URL` e `DATABASE_SSL_CA`, e o schema está em `infra/database/001_file_metadata.sql`.
+O prefixo do usuário é verificado no servidor antes de assinar URLs ou excluir. Os metadados ficam na tabela PostgreSQL `file_metadata`, vinculados pelo par `(user_id, content_key)`; não são enviados ao S3. `filename`, `description` e `tags` são colunas editáveis; renomear não copia nem reescreve o objeto no S3. A implementação usa `DATABASE_URL` e `DATABASE_SSL_CA`, e o schema está em `infra/database/001_file_metadata.sql` e `infra/database/002_file_metadata_fields.sql`.
 
 Metadados técnicos são extraídos no navegador durante o upload (MediaInfo em WebAssembly; EXIF para imagens) e enviados a `PUT /api/files/metadata?key=...`. O frontend pode consultar pelo mesmo endpoint ou receber `metadata` na listagem `GET /api/files`. Sem `DATABASE_URL`, as rotas de metadados respondem 503 e a galeria segue listando os arquivos sem eles. Campos indisponíveis ou não suportados pelo formato são omitidos. EXIF pode incluir localização GPS.
 
@@ -196,7 +196,7 @@ O RDS guarda os metadados dos arquivos na tabela `file_metadata`; os arquivos em
 | --- | --- |
 | Rede | Duas sub-redes privadas em zonas distintas, reunidas no DB Subnet Group `tes-db-subnet-group`; a instância não tem acesso público |
 | Instância | `tes-rds-postgres`, PostgreSQL 18, `db.t4g.micro`, 20 GiB, Single-AZ |
-| Banco | `tesapp`, com a tabela `public.file_metadata` criada por `infra/database/001_file_metadata.sql` |
+| Banco | `tesapp`, com a tabela `public.file_metadata`; o schema está em `infra/database/001_file_metadata.sql` e `infra/database/002_file_metadata_fields.sql`, aplicados nesta ordem |
 | Acesso | `tes-sg-rds` aceita TCP 5432 somente do Security Group da EC2 |
 | Conexão | A aplicação lê `DATABASE_URL` e valida o certificado do RDS com `DATABASE_SSL_CA`; a conexão usa TLS |
 
