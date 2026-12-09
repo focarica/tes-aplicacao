@@ -63,7 +63,7 @@ A tabela é separada de `file_metadata` para não sobrescrever os metadados extr
 - `GET /api/files/video?key=<chave>` informa o estado e devolve links assinados das versões e da miniatura (formato em [api.md](api.md)). O serviço `src/services/video-library.service.ts` só assina chaves da pasta do próprio vídeo.
 - Ao excluir o vídeo (`DELETE /api/files`), as versões, a miniatura e o estado também são apagados. Uma falha nessa limpeza fica no log sem desfazer a exclusão.
 - A `ec2-app-role` precisa de `s3:GetObject` e `s3:DeleteObject` em `processed/*`.
-- O seletor de qualidade no player é a parte de interface da issue #30.
+- O modal de prévia (`src/components/FilePreviewModal.tsx`) consulta essa rota e mostra o seletor "Qualidade" (Original, 720p, 480p) quando o vídeo já foi processado; ao trocar, o vídeo continua do mesmo ponto.
 
 ## Código
 

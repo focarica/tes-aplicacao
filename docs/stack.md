@@ -38,4 +38,4 @@ Versões conforme `package.json` (as faixas `^` aceitam atualizações compatív
 
 ## Em produção
 
-A aplicação está publicada em <https://32-194-55-125.sslip.io>: nginx como proxy reverso na porta 443, com certificado Let's Encrypt, e a porta 80 redirecionando para HTTPS. Ver [deploy-e-pendencias.md](deploy-e-pendencias.md).
+A aplicação está publicada em <https://app.tes-projeto1.dynv6.net/>: o ALB, com certificado ACM e WAF, recebe o HTTPS e repassa às EC2 do Auto Scaling, onde o nginx encaminha ao Next.js. Ver [deploy-e-pendencias.md](deploy-e-pendencias.md).

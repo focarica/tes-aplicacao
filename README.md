@@ -2,21 +2,24 @@
 
 Aplicação web em que cada usuário se cadastra, entra e guarda **fotos, vídeos e documentos privados**, com perfil editável. Projeto da disciplina *Tópicos em Engenharia de Software — Computação em Nuvem* (UFPI).
 
-> **No ar:** <https://32-194-55-125.sslip.io>. A versão publicada ainda é anterior à API de perfil; veja as pendências em [docs/deploy-e-pendencias.md](docs/deploy-e-pendencias.md).
+> **No ar:** <https://app.tes-projeto1.dynv6.net/>. A versão publicada ainda é anterior à API de perfil; veja as pendências em [docs/deploy-e-pendencias.md](docs/deploy-e-pendencias.md).
 
 - **Autenticação:** AWS Cognito (cadastro com confirmação por e-mail, login, troca de senha).
 - **Armazenamento:** bucket S3 privado; o navegador envia os arquivos direto ao S3 por URL pré-assinada.
-- **Sem banco de dados próprio:** o perfil vive nos atributos do Cognito e os arquivos no S3.
-- **Infraestrutura:** rede AWS (VPC, sub-rede, Security Group) em Terraform; aplicação em EC2 com nginx e HTTPS.
+- **Metadados:** nome, descrição, tags e dados técnicos de cada arquivo ficam em um PostgreSQL (RDS); o perfil vive nos atributos do Cognito.
+- **Vídeos:** cada upload entra numa fila SQS; workers com ffmpeg geram versões em 720p e 480p e uma miniatura, e o usuário escolhe a qualidade no player.
+- **Infraestrutura:** AWS em Terraform (VPC, ALB com WAF, Auto Scaling de EC2 para a aplicação e para os workers, RDS, SQS) e CI no GitHub Actions.
 
 ## Funcionalidades
 
 | Área | O que faz |
 | --- | --- |
 | Conta | Cadastro (nome, username, e-mail, senha, descrição), confirmação por código, login por e-mail e senha, logout |
-| Galeria | Upload direto ao S3, listagem por usuário, abas por tipo (imagem, vídeo, documento), busca, prévia em modal, exclusão |
+| Galeria | Upload direto ao S3, listagem por usuário, abas por tipo (imagem, vídeo, documento), busca por nome, tipo e formato, visualização em grade ou lista detalhada, prévia em modal, exclusão |
+| Conteúdo | Renomear, descrever e adicionar tags aos arquivos; metadados extraídos no upload (dimensões, duração, codecs, EXIF) |
+| Vídeo | Processamento assíncrono em 720p e 480p (só qualidades menores ou iguais à original), miniatura e seletor de qualidade na prévia, que mantém o ponto da reprodução ao trocar |
 | Perfil | Ver e editar nome e descrição, trocar foto e senha (username e e-mail são somente leitura) |
-| API REST | `GET/PATCH /api/profile` e `PUT /api/profile/avatar` — ver [docs/api.md](docs/api.md) |
+| API REST | Perfil (`/api/profile`), arquivos, metadados (`/api/files/metadata`) e versões do vídeo (`/api/files/video`) — ver [docs/api.md](docs/api.md) |
 
 ## Arquitetura
 
@@ -32,16 +35,20 @@ Região `us-east-1`. O acesso é por HTTPS em `app.tes-projeto1.dynv6.net`: o AL
 flowchart LR
     B[Navegador] -->|Server Actions / API| N[Next.js]
     N --> C[Controller] --> S[Service] --> R[Repository] --> COG[(Cognito)]
+    R --> PG[(PostgreSQL RDS)]
     N -->|URL pré-assinada| B
     B -->|PUT direto| S3[(S3 privado)]
     S --> S3
+    S3 -->|evento do upload| Q[[Fila SQS]]
+    Q --> W[Worker ffmpeg] -->|versões e miniatura| S3
+    W --> PG
 ```
 
 MVC adaptado ao Next.js, em camadas. Explicação completa em [docs/arquitetura.md](docs/arquitetura.md).
 
 ## Stack
 
-Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS v4 · AWS SDK v3 (Cognito + S3) · PostgreSQL (RDS, via `pg`) · Zod · Vitest · Terraform · EC2 + nginx.
+Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS v4 · AWS SDK v3 (Cognito, S3, SQS) · ffmpeg · PostgreSQL (RDS, via `pg`) · Zod · Vitest · Terraform · EC2 + nginx · GitHub Actions.
 Detalhes e versões em [docs/stack.md](docs/stack.md).
 
 ## Como executar
@@ -75,13 +82,17 @@ src/
   app/            Páginas, layouts, Server Actions e rotas de API
   components/     Componentes de interface (auth, galeria, perfil)
   controllers/    Sessão, validação (Zod) e tradução de erros em status HTTP
-  services/       Regras de negócio (perfil, foto, contrato de autenticação)
-  repositories/   Acesso a dados (implementação sobre o Cognito)
+  services/       Regras de negócio (perfil, foto, vídeos, contrato de autenticação)
+  repositories/   Acesso a dados (Cognito e PostgreSQL)
   models/         Tipos e contratos
   lib/auth/       Adaptadores Cognito, sessão (cookie + JWT) e validação
-  lib/aws/        Adaptador S3 (presign, listagem, exclusão)
+  lib/aws/        Adaptadores S3 (presign, listagem, exclusão) e armazenamento das versões de vídeo
+  lib/db/         Conexão com o PostgreSQL
+  lib/video/      Chaves de upload e biblioteca de vídeos da aplicação
+  worker/         Worker de vídeo: consumo da fila SQS e ffmpeg
 tests/            Testes unitários e de fluxo (Vitest)
-infra/            Terraform (rede) e guias de Cognito e S3
+infra/            Terraform (rede, Auto Scaling, banco, WAF) e guias de Cognito e S3
+.github/          Pipeline de CI (testes, lint e build em PRs)
 docs/             Documentação do projeto
 ```
 
@@ -92,8 +103,11 @@ O visual segue o projeto `gallery-TES`: Tailwind CSS v4, paleta em
 arredondados e layout responsivo. As telas de início, login, cadastro,
 confirmação e dashboard usam o mesmo tema.
 
-O dashboard exibe a galeria com abas por tipo, busca, estado vazio, upload e
-exclusão. O envio usa URL pré-assinada e vai direto do navegador para o S3; a
+O dashboard exibe a galeria com abas por tipo, busca por nome, tipo e formato,
+visualização em grade ou lista detalhada, estado vazio, upload, edição de nome,
+descrição e tags, e exclusão. Na prévia de um vídeo já processado, o campo
+"Qualidade" permite alternar entre o original, 720p e 480p sem perder o ponto
+da reprodução. O envio usa URL pré-assinada e vai direto do navegador para o S3; a
 listagem lê o prefixo do usuário autenticado e devolve URLs de visualização
 assinadas. É preciso configurar o bucket e `S3_BUCKET` (ver `infra/README.md`).
 
