@@ -26,7 +26,6 @@ export interface ContentMetadata {
   };
   description?: string;
   tags?: string[];
-  genre?: string;
 }
 
 export interface FileRecord {
@@ -41,6 +40,5 @@ export interface FileRecord {
   viewUrl?: string;
   description?: string;
   tags?: string[];
-  genre?: string;
   metadata?: ContentMetadata;
 }

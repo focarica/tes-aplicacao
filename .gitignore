@@ -10,6 +10,9 @@ next-env.d.ts
 *.log
 .DS_Store
 
+# Certificado CA baixado para conectar ao RDS localmente.
+global-bundle.pem
+
 # Terraform: estado, provedores e valores locais. Versionar .terraform.lock.hcl.
 **/.terraform/
 *.tfstate

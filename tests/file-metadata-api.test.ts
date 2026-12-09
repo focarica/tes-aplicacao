@@ -45,14 +45,13 @@ describe("/api/files/metadata", () => {
     const response = await PUT(new Request("http://localhost/api/files/metadata?key=uploads/user-1/file.mp3", {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ audio: { channels: 2, sampleRate: 44100 }, genre: "jazz" }),
+      body: JSON.stringify({ audio: { channels: 2, sampleRate: 44100 } }),
     }));
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
     expect(mocks.save).toHaveBeenCalledWith("user-1", "uploads/user-1/file.mp3", {
       audio: { channels: 2, sampleRate: 44100 },
-      genre: "jazz",
     });
   });
 
