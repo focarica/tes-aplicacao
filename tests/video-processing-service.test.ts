@@ -25,6 +25,7 @@ function fakeStorage(contentType = "video/mp4") {
     download: vi.fn(async (_key: string, path: string) => writeFile(path, "video")),
     upload: vi.fn<VideoStorage["upload"]>(async () => {}),
     deletePrefix: vi.fn(async () => {}),
+    signedUrl: vi.fn(async (key: string) => `https://signed/${key}`),
   } satisfies VideoStorage;
 }
 

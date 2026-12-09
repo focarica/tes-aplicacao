@@ -12,6 +12,7 @@ import {
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 /** Operações de arquivo que o processamento de vídeo usa no S3. */
 export interface VideoStorage {
@@ -19,6 +20,8 @@ export interface VideoStorage {
   download(key: string, filePath: string): Promise<void>;
   upload(filePath: string, key: string, contentType: string): Promise<void>;
   deletePrefix(prefix: string): Promise<void>;
+  /** Link temporário de leitura, para o navegador tocar a versão ou exibir a miniatura. */
+  signedUrl(key: string, expiresInSeconds: number): Promise<string>;
 }
 
 export function createS3VideoStorage(options: { bucket: string; region: string; client?: S3Client }): VideoStorage {
@@ -60,6 +63,10 @@ export function createS3VideoStorage(options: { bucket: string; region: string; 
         }
         token = page.NextContinuationToken;
       } while (token);
+    },
+
+    async signedUrl(key, expiresInSeconds) {
+      return getSignedUrl(client, new GetObjectCommand({ Bucket, Key: key }), { expiresIn: expiresInSeconds });
     },
   };
 }
