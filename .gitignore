@@ -19,3 +19,4 @@ next-env.d.ts
 *.tfplan
 crash.log
 crash.*.log
+/dist/
