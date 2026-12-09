@@ -164,6 +164,41 @@ Consulte [Cognito](cognito/README.md) para a configuração completa.
   e `DATABASE_SSL_CA` com o certificado CA da AWS, se necessário. Aplicar
   `infra/database/001_file_metadata.sql` uma vez para criar a tabela.
 
+## Processamento de vídeo
+
+A fila e os workers de vídeo ficam em `terraform/video_*.tf`, atrás de
+`enable_video_processing = false`. O funcionamento está em
+[Processamento de vídeo](../docs/processamento-de-video.md).
+
+| Variável | Padrão | Uso |
+| --- | --- | --- |
+| `enable_video_processing` | `false` | Cria fila, DLQ, notificação do bucket, IAM, SG, Launch Template, ASG e alarmes |
+| `media_bucket_name` | `tes-app-es2` | Bucket existente da galeria |
+| `video_worker_ami_id` | `null` | AMI dos workers; `null` usa o Ubuntu 24.04 da Canonical |
+| `video_worker_instance_type` | `t3.small` | `t3.small`, `t3.medium` ou `c5.large` |
+| `video_worker_max_instances` | `2` | Máximo de workers; o mínimo é 0 |
+| `video_worker_repository_url` / `_ref` | repositório da equipe / `main` | Código clonado no boot |
+| `video_worker_database_url_parameter` | `/tes/video-worker/database-url` | Parâmetro SecureString do SSM com a `DATABASE_URL` |
+| `video_renditions` | `720,480` | Qualidades geradas |
+| `video_worker_node_version` | `22.23.1` | Node.js instalado nos workers |
+
+Os workers usam as mesmas sub-redes do Auto Scaling da aplicação
+(`autoscaling_use_public_subnets` ou as duas sub-redes privadas).
+
+Antes de ativar:
+
+1. Conferir as notificações atuais do bucket, porque o recurso substitui todas:
+   `aws s3api get-bucket-notification-configuration --bucket tes-app-es2`.
+2. Criar o parâmetro com a conexão do banco, fora do Terraform:
+   `aws ssm put-parameter --name /tes/video-worker/database-url --type SecureString --value 'postgresql://...'`.
+3. Aplicar `infra/database/003_video_processing.sql` no RDS.
+4. Depois do apply, liberar a porta 5432 no Security Group do RDS a partir da
+   saída `video_worker_security_group_id`.
+5. O operador precisa de permissão para criar IAM Role, política e instance profile
+   (`iam:CreateRole`, `iam:PutRolePolicy`, `iam:CreateInstanceProfile`, `iam:PassRole`).
+
+A role dos workers é nova e separada: não altera a `ec2-app-role` compartilhada.
+
 ## Validação realizada
 
 Foram aprovados 47 cenários Terraform com AWS simulada e seis testes de

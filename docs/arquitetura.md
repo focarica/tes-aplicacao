@@ -9,6 +9,7 @@ O TES é uma aplicação **Next.js full-stack**: o mesmo projeto serve as telas 
 | Contas, senha, nome, descrição, chave da foto | **Cognito** (atributos do User Pool) |
 | Imagens, áudio, vídeos e documentos | **S3** (bucket privado) |
 | Metadados de mídia e campos do usuário | **PostgreSQL no RDS**, associados ao usuário e à chave do conteúdo |
+| Versões e miniatura dos vídeos, e o estado do processamento | **S3** (`processed/`) e **PostgreSQL** (`video_processing`), gerados pelos workers |
 
 ```mermaid
 flowchart TB
@@ -114,11 +115,21 @@ O arquivo nunca passa pelo servidor Next.js, o que dispensa limite de corpo de r
 2. O navegador envia a imagem ao S3.
 3. `PUT /api/profile/avatar` com `{ key }`: o service confere o dono, o tipo e o limite de 5 MB, grava a chave em `custom:avatar_key` e apaga a foto anterior. Se algo falha, o arquivo enviado é removido.
 
+### Processamento de vídeo (fila e workers)
+
+1. O upload de um vídeo em `uploads/` gera um evento do S3, publicado na fila SQS `tes-video-jobs`.
+2. Um worker do Auto Scaling Group de vídeo recebe a mensagem, baixa o original e gera as versões 720p e 480p e a miniatura com ffmpeg.
+3. As saídas vão para `processed/{userId}/{uuid}/`, e o estado fica na tabela `video_processing`.
+4. Depois de 3 falhas, a mensagem vai para a DLQ, que dispara um alarme. Os workers escalam pelo tamanho da fila, de 0 a 2.
+
+Detalhes em [processamento-de-video.md](processamento-de-video.md).
+
 ## Layout dos dados no S3
 
 ```text
 uploads/{userId}/{uuid}__{nome-sanitizado}   galeria
 avatars/{userId}/...                          foto de perfil
+processed/{userId}/{uuid}/                    versões e miniatura dos vídeos
 ```
 
 O prefixo do usuário é verificado no servidor antes de assinar URLs ou excluir. Os metadados ficam na tabela PostgreSQL `file_metadata`, vinculados pelo par `(user_id, content_key)`; não são enviados ao S3. A implementação usa `DATABASE_URL` e `DATABASE_SSL_CA`, e o schema está em `infra/database/001_file_metadata.sql`.
