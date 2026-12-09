@@ -143,6 +143,7 @@ API /api/profile ───────┴─> controller ─> serviço ─> repo
 | [docs/arquitetura.md](docs/arquitetura.md) | Camadas, fluxos (login, upload, perfil), segurança, infraestrutura na AWS e decisões |
 | [docs/api.md](docs/api.md) | Rotas HTTP, formatos e códigos de erro |
 | [docs/como-rodar-e-testar.md](docs/como-rodar-e-testar.md) | Configuração, variáveis, execução, testes, build |
+| [docs/processamento-de-video.md](docs/processamento-de-video.md) | Fila SQS e workers que geram as versões e a miniatura dos vídeos |
 | [infra/README.md](infra/README.md) | Terraform da rede, Security Group, IAM e S3 |
 | [infra/cognito/README.md](infra/cognito/README.md) | Configuração do User Pool e App Client |
 | [docs/deploy-e-pendencias.md](docs/deploy-e-pendencias.md) | Estado da publicação, como publicar uma nova versão, pendências, limitações e problemas conhecidos |

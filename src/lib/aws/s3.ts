@@ -19,7 +19,7 @@ const envSchema = z.object({
   S3_BUCKET: z.string().min(1),
 });
 
-function getS3Config() {
+export function getS3Config() {
   const parsed = envSchema.safeParse(process.env);
   if (!parsed.success) {
     throw Object.assign(new Error("S3 is not configured."), { name: "S3ConfigurationError" });
@@ -27,7 +27,7 @@ function getS3Config() {
   return parsed.data;
 }
 
-function getClient() {
+export function getClient() {
   const { AWS_REGION } = getS3Config();
   return new S3Client({ region: AWS_REGION });
 }
