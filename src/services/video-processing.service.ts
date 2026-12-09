@@ -100,13 +100,7 @@ export function createVideoProcessingService(deps: VideoProcessingDependencies) 
     }
   }
 
-  /** Apaga as versões, a miniatura e o estado de um vídeo excluído. */
-  async function remove(userId: string, contentId: string) {
-    await deps.storage.deletePrefix(processedPrefix(userId, contentId));
-    await deps.repository.delete(userId, contentId);
-  }
-
-  return { process, remove };
+  return { process };
 }
 
 export type VideoProcessingService = ReturnType<typeof createVideoProcessingService>;

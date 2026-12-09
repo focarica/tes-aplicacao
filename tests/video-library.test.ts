@@ -86,4 +86,13 @@ describe("video library", () => {
     expect(result.thumbnailUrl).toBeNull();
     expect(storage.signedUrl).toHaveBeenCalledTimes(1);
   });
+
+  it("removes the processed files and the state of a deleted video", async () => {
+    const { library, storage, repository } = setup(record());
+
+    await library.remove("user-1", CONTENT);
+
+    expect(storage.deletePrefix).toHaveBeenCalledWith(PREFIX);
+    expect(repository.delete).toHaveBeenCalledWith("user-1", CONTENT);
+  });
 });

@@ -47,7 +47,13 @@ export function createVideoLibrary(deps: { storage: VideoStorage; repository: Vi
     return { status: "done", renditions, thumbnailUrl };
   }
 
-  return { describe };
+  /** Apaga as versões, a miniatura e o estado de um vídeo excluído pelo usuário. */
+  async function remove(userId: string, contentId: string) {
+    await deps.storage.deletePrefix(processedPrefix(userId, contentId));
+    await deps.repository.delete(userId, contentId);
+  }
+
+  return { describe, remove };
 }
 
 export type VideoLibrary = ReturnType<typeof createVideoLibrary>;

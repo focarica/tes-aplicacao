@@ -165,12 +165,4 @@ describe("video processing service", () => {
     expect(existsSync(workDir) ? readdirSync(workDir) : []).toEqual([]);
   });
 
-  it("removes the processed files and the state of a deleted video", async () => {
-    const { service, storage, repository } = setup();
-
-    await service.remove("user-1", CONTENT);
-
-    expect(storage.deletePrefix).toHaveBeenCalledWith(PREFIX);
-    expect(repository.delete).toHaveBeenCalledWith("user-1", CONTENT);
-  });
 });
