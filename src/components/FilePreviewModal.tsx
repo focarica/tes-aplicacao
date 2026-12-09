@@ -6,11 +6,48 @@ import { kindOf } from "@/lib/media";
 import { LoadedImage } from "@/components/LoadedImage";
 
 const CLOSE_MS = 160;
+const ORIGINAL = "original";
+
+interface VideoRendition {
+  quality: string;
+  url: string;
+}
 
 export function FilePreviewModal({ file, onClose }: { file: FileRecord; onClose: () => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const resumeRef = useRef<{ time: number; playing: boolean } | null>(null);
   const [closing, setClosing] = useState(false);
+  const [renditions, setRenditions] = useState<VideoRendition[]>([]);
+  const [quality, setQuality] = useState(ORIGINAL);
   const kind = kindOf(file.mimeType);
+
+  useEffect(() => {
+    if (kind !== "video") return;
+    const controller = new AbortController();
+    fetch(`/api/files/video?key=${encodeURIComponent(file.s3Key)}`, { signal: controller.signal })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { renditions?: VideoRendition[] } | null) => setRenditions(data?.renditions ?? []))
+      .catch(() => {});
+    return () => controller.abort();
+  }, [kind, file.s3Key]);
+
+  const videoSrc = renditions.find((item) => item.quality === quality)?.url ?? file.viewUrl;
+
+  function changeQuality(next: string) {
+    const video = videoRef.current;
+    if (video) resumeRef.current = { time: video.currentTime, playing: !video.paused };
+    setQuality(next);
+  }
+
+  function restorePlayback() {
+    const video = videoRef.current;
+    const resume = resumeRef.current;
+    if (!video || !resume) return;
+    resumeRef.current = null;
+    video.currentTime = resume.time;
+    if (resume.playing) void video.play().catch(() => {});
+  }
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -78,7 +115,9 @@ export function FilePreviewModal({ file, onClose }: { file: FileRecord; onClose:
               />
             ) : kind === "video" ? (
               <video
-                src={file.viewUrl}
+                ref={videoRef}
+                src={videoSrc}
+                onLoadedMetadata={restorePlayback}
                 controls
                 autoPlay
                 preload="metadata"
@@ -94,6 +133,23 @@ export function FilePreviewModal({ file, onClose }: { file: FileRecord; onClose:
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-sand px-4 py-3">
+            {kind === "video" && renditions.length > 0 && (
+              <label className="mr-auto flex items-center gap-2 text-sm text-espresso">
+                Qualidade
+                <select
+                  value={quality}
+                  onChange={(event) => changeQuality(event.target.value)}
+                  className="rounded-lg border border-sand-dark bg-cream px-2 py-1.5 text-sm text-espresso"
+                >
+                  <option value={ORIGINAL}>Original</option>
+                  {renditions.map((item) => (
+                    <option key={item.quality} value={item.quality}>
+                      {item.quality}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <button
               type="button"
               onClick={requestClose}
