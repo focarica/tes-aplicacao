@@ -58,6 +58,13 @@ A tabela é separada de `file_metadata` para não sobrescrever os metadados extr
 | Erro do ffmpeg, do S3 ou do banco | Registrado como `failed`; a mensagem volta à fila e, depois de 3 tentativas, vai para a DLQ |
 | Falha só na miniatura | As versões são mantidas e a miniatura fica em branco |
 
+## Na aplicação
+
+- `GET /api/files/video?key=<chave>` informa o estado e devolve links assinados das versões e da miniatura (formato em [api.md](api.md)). O serviço `src/services/video-library.service.ts` só assina chaves da pasta do próprio vídeo.
+- Ao excluir o vídeo (`DELETE /api/files`), as versões, a miniatura e o estado também são apagados. Uma falha nessa limpeza fica no log sem desfazer a exclusão.
+- A `ec2-app-role` precisa de `s3:GetObject` e `s3:DeleteObject` em `processed/*`.
+- O seletor de qualidade no player é a parte de interface da issue #30.
+
 ## Código
 
 | Arquivo | Papel |
@@ -67,6 +74,8 @@ A tabela é separada de `file_metadata` para não sobrescrever os metadados extr
 | `src/worker/messages.ts` | Lê a notificação do S3 e extrai dono e UUID da chave |
 | `src/worker/ffmpeg.ts` | ffprobe, plano de qualidades, argumentos do ffmpeg e miniatura |
 | `src/services/video-processing.service.ts` | Orquestra baixar, converter, enviar e registrar |
+| `src/services/video-library.service.ts` | Consulta da aplicação: estado, links das versões e remoção |
+| `src/app/api/files/video/route.ts` | Rota com o estado e as versões |
 | `src/repositories/postgres-video-processing.repository.ts` | Estado no PostgreSQL |
 | `src/lib/aws/video-storage.ts` | Operações no S3 (cabeçalho, download e envio por stream, exclusão por prefixo) |
 

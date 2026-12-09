@@ -200,6 +200,11 @@ Antes de ativar:
 
 A role dos workers é nova e separada: não altera a `ec2-app-role` compartilhada.
 
+A aplicação também precisa, na `ec2-app-role` (administrada fora do Terraform),
+de `s3:GetObject` e `s3:DeleteObject` em `processed/*`: a leitura para os links
+das versões funcionarem no navegador e a exclusão para apagar as versões junto
+com o vídeo. O `s3:ListBucket` no bucket ela já tem.
+
 ## Validação realizada
 
 Foram aprovados 47 cenários Terraform com AWS simulada e seis testes de
