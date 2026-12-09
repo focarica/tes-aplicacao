@@ -132,7 +132,7 @@ avatars/{userId}/...                          foto de perfil
 processed/{userId}/{uuid}/                    versões e miniatura dos vídeos
 ```
 
-O prefixo do usuário é verificado no servidor antes de assinar URLs ou excluir. Os metadados ficam na tabela PostgreSQL `file_metadata`, vinculados pelo par `(user_id, content_key)`; não são enviados ao S3. A implementação usa `DATABASE_URL` e `DATABASE_SSL_CA`, e o schema está em `infra/database/001_file_metadata.sql`.
+O prefixo do usuário é verificado no servidor antes de assinar URLs ou excluir. Os metadados ficam na tabela PostgreSQL `file_metadata`, vinculados pelo par `(user_id, content_key)`; não são enviados ao S3. `filename`, `description` e `tags` são colunas editáveis; renomear não copia nem reescreve o objeto no S3. A implementação usa `DATABASE_URL` e `DATABASE_SSL_CA`, e o schema está em `infra/database/001_file_metadata.sql` e `infra/database/002_file_metadata_fields.sql`.
 
 Metadados técnicos são extraídos no navegador durante o upload (MediaInfo em WebAssembly; EXIF para imagens) e enviados a `PUT /api/files/metadata?key=...`. O frontend pode consultar pelo mesmo endpoint ou receber `metadata` na listagem `GET /api/files`. Sem `DATABASE_URL`, as rotas de metadados respondem 503 e a galeria segue listando os arquivos sem eles. Campos indisponíveis ou não suportados pelo formato são omitidos. EXIF pode incluir localização GPS.
 

@@ -29,10 +29,10 @@ export function kindOf(mime: string): "image" | "video" | "audio" | "other" {
 }
 
 /** Texto indexado pela busca: nome, formato, tipo e rótulos úteis. */
-export function fileSearchText(file: { filename: string; mimeType: string; description?: string; tags?: string[]; genre?: string }) {
+export function fileSearchText(file: { filename: string; mimeType: string; description?: string; tags?: string[] }) {
   const ext = file.filename.includes(".") ? file.filename.split(".").pop()!.toLowerCase() : "";
   const kind = kindOf(file.mimeType);
-  return [file.filename, file.mimeType, ext, KIND_LABEL[kind], file.description ?? "", file.genre ?? "", ...(file.tags ?? [])]
+  return [file.filename, file.mimeType, ext, KIND_LABEL[kind], file.description ?? "", ...(file.tags ?? [])]
     .join(" ")
     .toLowerCase();
 }

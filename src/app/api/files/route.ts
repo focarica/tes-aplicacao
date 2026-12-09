@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getAuthenticatedUser } from "@/lib/auth/session";
-import { deleteFile, listFiles, updateFileMetadata } from "@/lib/aws/s3";
+import { assertFileExists, deleteFile, listFiles } from "@/lib/aws/s3";
 import { postgresFileMetadataRepository } from "@/repositories/postgres-file-metadata.repository";
 
 const keySchema = z.string().min(1).max(1024);
@@ -9,8 +9,7 @@ const patchSchema = z.object({
   filename: z.string().trim().min(1).max(150).optional(),
   description: z.string().max(500).optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
-  genre: z.string().trim().max(100).optional(),
-}).refine((b) => b.filename !== undefined || b.description !== undefined || b.tags !== undefined || b.genre !== undefined, {
+}).refine((b) => b.filename !== undefined || b.description !== undefined || b.tags !== undefined, {
   message: "Nada para atualizar.",
 });
 
@@ -38,9 +37,9 @@ export async function GET() {
         const metadata = metadataByKey.get(file.s3Key);
         return {
           ...file,
-          ...(metadata?.description !== undefined ? { description: metadata.description } : {}),
-          ...(metadata?.tags !== undefined ? { tags: metadata.tags } : {}),
-          ...(metadata?.genre !== undefined ? { genre: metadata.genre } : {}),
+          ...(metadata?.filename ? { filename: metadata.filename } : {}),
+          ...(metadata?.description ? { description: metadata.description } : {}),
+          ...(metadata?.tags?.length ? { tags: metadata.tags } : {}),
           ...(metadata ? { metadata } : {}),
         };
       }),
@@ -105,27 +104,21 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: body.error.issues[0]?.message ?? "Dados inválidos." }, { status: 400 });
   }
 
+  if (!process.env.DATABASE_URL) {
+    return NextResponse.json({ error: "O banco de metadados não está configurado." }, { status: 503 });
+  }
+
   try {
-    const { filename, ...metadata } = body.data;
-    const hasMetadata = Object.keys(metadata).length > 0;
-    if (hasMetadata && !process.env.DATABASE_URL) {
-      return NextResponse.json({ error: "O banco de metadados não está configurado." }, { status: 503 });
-    }
-    if (hasMetadata) await postgresFileMetadataRepository.save(user.userId, keyParsed.data, metadata);
-    const result = filename
-      ? await updateFileMetadata(user.userId, keyParsed.data, { filename })
-      : { key: keyParsed.data };
-    if (result.key !== keyParsed.data && process.env.DATABASE_URL) {
-      await postgresFileMetadataRepository.move(user.userId, keyParsed.data, result.key);
-    }
-    return NextResponse.json({ ok: true, ...result });
+    await assertFileExists(user.userId, keyParsed.data);
+    await postgresFileMetadataRepository.save(user.userId, keyParsed.data, body.data);
+    return NextResponse.json({ ok: true, key: keyParsed.data });
   } catch (error) {
     const name = errorName(error);
+    if (name === "NoSuchKey" || name === "NotFound") {
+      return NextResponse.json({ error: "Arquivo não encontrado." }, { status: 404 });
+    }
     if (name === "ForbiddenError") {
       return NextResponse.json({ error: "Sem permissão para alterar este arquivo." }, { status: 403 });
-    }
-    if (name === "UploadValidationError") {
-      return NextResponse.json({ error: (error as Error).message }, { status: 400 });
     }
     if (name === "S3ConfigurationError") {
       return NextResponse.json({ error: "O armazenamento não está configurado." }, { status: 500 });

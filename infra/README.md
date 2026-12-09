@@ -162,7 +162,8 @@ Consulte [Cognito](cognito/README.md) para a configuração completa.
 - Configurar `S3_BUCKET` e a região na aplicação. CORS não torna os objetos públicos.
 - Para os metadados, configurar `DATABASE_URL` com o endpoint PostgreSQL do RDS
   e `DATABASE_SSL_CA` com o certificado CA da AWS, se necessário. Aplicar
-  `infra/database/001_file_metadata.sql` uma vez para criar a tabela.
+  `infra/database/001_file_metadata.sql` e
+  `infra/database/002_file_metadata_fields.sql` uma vez, nesta ordem.
 
 ## Processamento de vídeo
 
